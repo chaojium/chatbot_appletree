@@ -26,6 +26,7 @@ CROSS_STATE_SUMMARY_BATCH_SIZE = 8
 CROSS_STATE_SUMMARY_EVIDENCE_PER_STATE = 3
 CROSS_STATE_VALIDATION_EVIDENCE_PER_STATE = 3
 CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE = 8
+DYNAMIC_TOPIC_PROFILE_CACHE: dict[str, "DynamicTopicProfile"] = {}
 
 STATE_PATTERN = re.compile(r"\b([A-Z]{2})\b")
 STATE_CONTEXT_PATTERN = re.compile(r"\b(?:state\s+([A-Za-z]{2})|([A-Za-z]{2})\s+state)\b")
@@ -182,6 +183,26 @@ TOPIC_PROFILES = {
         ],
     }
 }
+
+
+@dataclass(frozen=True)
+class DynamicTopicProfile:
+    topic_label: str
+    include_terms: tuple[str, ...] = ()
+    related_concepts: tuple[str, ...] = ()
+    activity_terms: tuple[str, ...] = ()
+    exclude_terms: tuple[str, ...] = ()
+    source: str = "fallback"
+
+    @property
+    def all_match_terms(self) -> list[str]:
+        return unique_preserve_order(
+            [
+                *self.include_terms,
+                *self.related_concepts,
+                self.topic_label,
+            ]
+        )
 REACH_FACT_PATTERNS = [
     re.compile(
         r"\bestimated attendance of\s+"
@@ -350,6 +371,8 @@ def classify_query_intent(question: str, requested_states: list[str]) -> QueryIn
         and extract_cross_state_topic(question)
         and not requested_states
     )
+    has_document_topic_listing_intent = is_document_topic_listing_question(question)
+    has_inventory_only_report_count_intent = is_inventory_only_report_count_question(question)
 
     wants_full_state_names = bool(
         re.search(r"\bfull\s+(?:state\s+)?names?\b", question, re.IGNORECASE)
@@ -383,7 +406,19 @@ def classify_query_intent(question: str, requested_states: list[str]) -> QueryIn
     if has_cross_state_summary_intent:
         return QueryIntent(route="cross_state_summary", requested_years=requested_years)
 
-    if has_content_topic:
+    if has_inventory_only_report_count_intent:
+        return QueryIntent(
+            route="catalog",
+            requested_years=requested_years,
+            wants_states=wants_states,
+            wants_files=wants_files,
+            wants_full_names=wants_full_names,
+        )
+
+    if requested_states and is_document_analysis_task_question(question):
+        return QueryIntent(route="rag", requested_years=requested_years)
+
+    if has_content_topic and requested_states:
         return QueryIntent(route="rag", requested_years=requested_years)
 
     if has_metadata_metric_intent and has_object:
@@ -394,6 +429,15 @@ def classify_query_intent(question: str, requested_states: list[str]) -> QueryIn
             wants_files=wants_files,
             wants_full_names=wants_full_names,
         )
+
+    if is_state_topic_question(question) and not requested_states:
+        return QueryIntent(route="cross_state_summary", requested_years=requested_years)
+
+    if has_document_topic_listing_intent and not requested_states:
+        return QueryIntent(route="topic_document_listing", requested_years=requested_years)
+
+    if has_content_topic:
+        return QueryIntent(route="rag", requested_years=requested_years)
 
     if not has_object:
         return QueryIntent(route="rag", requested_years=requested_years)
@@ -452,14 +496,125 @@ def is_state_topic_question(question: str) -> bool:
     return not all(token in inventory_only_terms for token in topic_tokens)
 
 
+def is_document_topic_listing_question(question: str) -> bool:
+    lower = question.lower()
+    if not re.search(r"\b(?:reports?|documents?|files?|pdfs?|aprs?)\b", lower):
+        return False
+    if not re.search(
+        r"\b(?:mention|mentions|mentioned|use|uses|used|using|discuss|discusses|describe|describes|contain|contains|include|includes|reference|references|related to|about)\b",
+        lower,
+    ):
+        return False
+    topic = extract_cross_state_topic(question)
+    topic_tokens = [token for token in tokenize(topic) if token not in STOPWORDS]
+    if not topic_tokens:
+        return False
+    inventory_only_terms = {
+        "indexed",
+        "uploaded",
+        "available",
+        "included",
+        "received",
+        "submitted",
+        "provided",
+        "database",
+        "repository",
+        "corpus",
+        "collection",
+        "files",
+        "documents",
+        "reports",
+        "pdfs",
+        "aprs",
+    }
+    return not all(token in inventory_only_terms for token in topic_tokens)
+
+
+def has_report_content_condition(question: str) -> bool:
+    lower = question.lower()
+    if re.search(
+        r"\b(?:mention|mentions|mentioned|mentioning|include|includes|included|including|contain|contains|contained|containing|discuss|discusses|discussed|discussing|about|related to|with)\b",
+        lower,
+    ):
+        topic = extract_cross_state_topic(question)
+        topic_tokens = [token for token in tokenize(topic) if token not in STOPWORDS]
+        inventory_only_terms = {
+            "indexed",
+            "uploaded",
+            "available",
+            "included",
+            "received",
+            "submitted",
+            "provided",
+            "database",
+            "repository",
+            "corpus",
+            "collection",
+            "files",
+            "documents",
+            "reports",
+            "pdfs",
+            "aprs",
+        }
+        if topic_tokens and not all(token in inventory_only_terms for token in topic_tokens):
+            return True
+    return bool(matches_any(CATALOG_CONTENT_EXCLUSIONS, question))
+
+
+def is_inventory_only_report_count_question(question: str) -> bool:
+    lower = question.lower()
+    if has_report_content_condition(question):
+        return False
+    asks_count_or_list = bool(
+        re.search(r"\bhow many\b", lower)
+        or re.search(r"\b(?:number|count|total)\s+of\b", lower)
+        or re.search(r"\b(?:which|what|list|show|name)\b", lower)
+    )
+    mentions_report_object = bool(
+        re.search(r"\b(?:states?|aprs?|annual performance reports?|reports?|documents?|files?|pdfs?)\b", lower)
+    )
+    mentions_submission_inventory = bool(
+        re.search(r"\b(?:submitted|provided|received|uploaded|indexed|available|included|have|has)\b", lower)
+    )
+    return asks_count_or_list and mentions_report_object and mentions_submission_inventory
+
+
+def is_document_analysis_task_question(question: str) -> bool:
+    lower = question.lower()
+    structural_cues = [
+        r"\bobjective\s*:",
+        r"\brole\s*:",
+        r"\btask\s*:",
+        r"\bprovide summary\b",
+        r"\bgenerate\s+(?:a\s+)?(?:report|summary|table)\b",
+        r"\bcreate\s+(?:the\s+following\s+)?table\b",
+        r"\bextract only\b",
+        r"\breturn ['\"]?not found['\"]?",
+        r"\bdo not infer\b",
+        r"\bonly the findings\b",
+    ]
+    content_cues = [
+        r"\bhealth education\b|\bheat\b",
+        r"\btechnical assistance\b|\bta\b",
+        r"\bsoilshop\b|\bsoil shop\b",
+        r"\bhealth consultations?\b|\bpublic health assessments?\b|\bpha\b",
+        r"\bcspece\b|\bchoose safe places\b",
+        r"\bpeople reached\b",
+        r"\bother activities\b",
+    ]
+    has_structural_cue = any(re.search(pattern, lower) for pattern in structural_cues)
+    content_cue_count = sum(1 for pattern in content_cues if re.search(pattern, lower))
+    return has_structural_cue and content_cue_count >= 2
+
+
 def extract_cross_state_topic(question: str) -> str:
     topic = question.lower()
     topic = re.sub(r"\b(in|for)\s+20\d{2}\b", " ", topic)
-    topic = re.sub(r"\b(apr|appletree|annual performance report|reports?|documents?|pdfs?)\b", " ", topic)
+    topic = re.sub(r"\b(apr|aprs|appletree|annual performance reports?|reports?|documents?|files?|pdfs?)\b", " ", topic)
     topic = re.sub(
         r"\b(which|what|list|show|name|identify|find|tell|summarize|summary|describe|overview|detail|explain|all|each|every|"
-        r"the|states?|have|had|has|with|that|reported|reporting|report|mention|mentions|activity|"
-        r"activities|related|to|for|by|per)\b",
+        r"the|states?|have|had|has|with|that|reported|reporting|report|mention|mentions|mentioned|"
+        r"activity|activities|related|to|for|by|per|using|use|uses|used|of)\b",
         " ",
         topic,
     )
@@ -493,8 +648,153 @@ def topic_expansion_matches(normalized_topic: str, key: str, values: list[str]) 
     return False
 
 
+def normalize_match_text(text: str) -> str:
+    return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def build_dynamic_topic_profile(question: str, topic: str) -> DynamicTopicProfile:
+    topic_label = topic.strip() or "the requested topic"
+    fallback = DynamicTopicProfile(
+        topic_label=topic_label,
+        include_terms=tuple(topic_terms(topic_label)),
+        activity_terms=(
+            "activity",
+            "activities",
+            "assessment",
+            "consultation",
+            "technical assistance",
+            "review",
+            "sampling",
+            "investigation",
+            "meeting",
+            "outreach",
+            "education",
+            "training",
+            "planned",
+            "completed",
+            "provided",
+            "conducted",
+        ),
+        source="fallback",
+    )
+    cache_key = topic_label.lower()
+    if cache_key in DYNAMIC_TOPIC_PROFILE_CACHE:
+        return DYNAMIC_TOPIC_PROFILE_CACHE[cache_key]
+    if not llm_is_configured():
+        DYNAMIC_TOPIC_PROFILE_CACHE[cache_key] = fallback
+        return fallback
+
+    profile_question = (
+        "Create a high-recall topic matching profile for an APPLETREE APR cross-state search.\n"
+        f"User question: {question}\n"
+        f"Extracted topic: {topic_label}\n"
+        "Return only JSON with this shape:\n"
+        "{"
+        '"topic_label":"short label",'
+        '"include_terms":["exact phrases, acronyms, synonyms likely to appear in APR text"],'
+        '"related_concepts":["closely related concepts that may indicate the topic"],'
+        '"activity_terms":["words that indicate a real state activity, action, review, assessment, consultation, sampling, meeting, investigation, outreach, education, planned work, or completed work"],'
+        '"exclude_terms":["phrases that usually indicate generic scope, unrelated mentions, or absence of evidence"]'
+        "}\n"
+        "Keep each list short and specific. Do not include state names. Do not include broad words like state, report, document, APR, program, or activity as include_terms."
+    )
+    try:
+        raw = generate_analyst_answer(profile_question, [])
+        profile = parse_dynamic_topic_profile(raw, fallback)
+    except Exception:
+        profile = fallback
+    DYNAMIC_TOPIC_PROFILE_CACHE[cache_key] = profile
+    return profile
+
+
+def parse_dynamic_topic_profile(raw: str, fallback: DynamicTopicProfile) -> DynamicTopicProfile:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        text = match.group(0)
+    payload = json.loads(text)
+    if not isinstance(payload, dict):
+        return fallback
+
+    def clean_terms(values: object, max_items: int) -> tuple[str, ...]:
+        if not isinstance(values, list):
+            return ()
+        cleaned: list[str] = []
+        blocked = {
+            "apr",
+            "appletree",
+            "report",
+            "reports",
+            "document",
+            "documents",
+            "pdf",
+            "pdfs",
+            "state",
+            "states",
+            "program",
+            "activity",
+            "activities",
+        }
+        for value in values:
+            term = re.sub(r"\s+", " ", str(value).lower()).strip()
+            if not term or term in blocked or len(term) < 2:
+                continue
+            cleaned.append(term)
+        return tuple(unique_preserve_order(cleaned)[:max_items])
+
+    label = re.sub(r"\s+", " ", str(payload.get("topic_label") or fallback.topic_label)).strip()
+    include_terms = clean_terms(payload.get("include_terms"), 18)
+    related_concepts = clean_terms(payload.get("related_concepts"), 18)
+    activity_terms = clean_terms(payload.get("activity_terms"), 18) or fallback.activity_terms
+    exclude_terms = clean_terms(payload.get("exclude_terms"), 12)
+    if not include_terms:
+        include_terms = fallback.include_terms
+    return DynamicTopicProfile(
+        topic_label=label or fallback.topic_label,
+        include_terms=include_terms,
+        related_concepts=related_concepts,
+        activity_terms=activity_terms,
+        exclude_terms=exclude_terms,
+        source="llm",
+    )
+
+
+def text_matches_dynamic_topic_profile(text: str, profile: DynamicTopicProfile) -> bool:
+    lower = normalize_match_text(text)
+    if any(term and term in lower for term in profile.exclude_terms):
+        return False
+
+    match_terms = profile.all_match_terms
+    if not match_terms:
+        return False
+
+    has_direct_topic_match = any(
+        (re.search(rf"\b{re.escape(term)}\b", lower) if len(term) <= 4 else term in lower)
+        for term in match_terms
+    )
+    if has_direct_topic_match:
+        return True
+
+    concept_tokens = {
+        token
+        for term in match_terms
+        for token in tokenize(term)
+        if token not in STOPWORDS and len(token) > 3
+    }
+    text_tokens = set(tokenize(lower))
+    overlap = len(concept_tokens & text_tokens)
+    if overlap < 2:
+        return False
+
+    activity_terms = profile.activity_terms
+    return any(term in lower for term in activity_terms)
+
+
 def text_matches_topic(text: str, terms: list[str]) -> bool:
-    lower = text.lower()
+    lower = normalize_match_text(text)
     for profile in active_topic_profiles(terms):
         if text_matches_topic_profile(text, profile):
             return True
@@ -507,6 +807,43 @@ def text_matches_topic(text: str, terms: list[str]) -> bool:
         if term in lower:
             return True
     return False
+
+
+def topic_candidate_score(
+    text: str,
+    terms: list[str],
+    dynamic_profile: DynamicTopicProfile | None = None,
+) -> float:
+    lower = normalize_match_text(text)
+    score = 0.0
+    for term in terms:
+        normalized_term = normalize_match_text(term)
+        if not normalized_term:
+            continue
+        if normalized_term == "vi":
+            if re.search(r"\bvi\b", lower):
+                score += 8.0
+            continue
+        if normalized_term in lower:
+            score += 10.0 if " " in normalized_term else 4.0
+
+    for profile in active_topic_profiles(terms):
+        if text_matches_topic_profile(text, profile):
+            score += 6.0
+
+    if dynamic_profile:
+        for term in dynamic_profile.activity_terms:
+            normalized_term = normalize_match_text(term)
+            if normalized_term and normalized_term in lower:
+                score += 1.0
+        concept_tokens = {
+            token
+            for term in dynamic_profile.all_match_terms
+            for token in tokenize(term)
+            if token not in STOPWORDS and len(token) > 3
+        }
+        score += min(4.0, float(len(concept_tokens & set(tokenize(lower)))))
+    return score
 
 
 def active_topic_profiles(terms: list[str]) -> list[dict]:
@@ -753,6 +1090,47 @@ def result_supports_vapor_intrusion_activity(text: str) -> bool:
     )
 
 
+def evidence_is_planned_or_considered_only(results: list[SearchResult], topic_label: str) -> bool:
+    if not results:
+        return False
+    planned_patterns = [
+        r"\bwill consider\b",
+        r"\bmay consider\b",
+        r"\bplans? to\b",
+        r"\bplanned\b",
+        r"\bproposed\b",
+        r"\bexpects? to\b",
+        r"\bintends? to\b",
+        r"\bupcoming\b",
+        r"\bfuture\b",
+    ]
+    completed_patterns = [
+        r"\bconducted\b",
+        r"\bcompleted\b",
+        r"\bhosted\b",
+        r"\bheld\b",
+        r"\bparticipated\b",
+        r"\bprovided\b",
+        r"\bscreened\b",
+        r"\btested\b",
+        r"\bcollected\b",
+        r"\breported\b",
+    ]
+    topic_values = topic_terms(topic_label) or [topic_label]
+    topic_values = [normalize_match_text(value) for value in topic_values if value]
+    topic_window_has_planned = False
+    for result in results:
+        text = normalize_match_text(result.text)
+        if not any(topic_value and topic_value in text for topic_value in topic_values):
+            continue
+        topic_window_has_planned = topic_window_has_planned or any(
+            re.search(pattern, text, re.IGNORECASE) for pattern in planned_patterns
+        )
+        if any(re.search(pattern, text, re.IGNORECASE) for pattern in completed_patterns):
+            return False
+    return topic_window_has_planned
+
+
 def extracted_text_is_unreadable(text: str) -> bool:
     if not text.strip():
         return True
@@ -762,10 +1140,20 @@ def extracted_text_is_unreadable(text: str) -> bool:
     return slash_codes > 80 and (letters < 80 or words < 20)
 
 
-def topic_matching_method(terms: list[str]) -> str:
+def topic_matching_method(terms: list[str], dynamic_profile: DynamicTopicProfile | None = None) -> str:
+    if dynamic_profile and dynamic_profile.source == "llm":
+        return "dynamic LLM topic profile plus exhaustive keyword/profile scan"
+    if dynamic_profile:
+        return "fallback topic terms plus exhaustive keyword/profile scan"
     if active_topic_profiles(terms):
         return "topic profile plus exact keyword scan"
     return "exact keyword scan"
+
+
+def display_topic_label(topic_label: str, dynamic_profile: DynamicTopicProfile | None = None) -> str:
+    if dynamic_profile and dynamic_profile.topic_label:
+        return dynamic_profile.topic_label
+    return topic_label
 
 
 def unique_preserve_order(values: Iterable[str]) -> list[str]:
@@ -1031,19 +1419,29 @@ class AprIndex:
         topic: str,
         states: list[str] | None = None,
         max_per_state: int = 2,
+        dynamic_profile: DynamicTopicProfile | None = None,
     ) -> dict[str, list[SearchResult]]:
         terms = topic_terms(topic)
+        if dynamic_profile:
+            terms = unique_preserve_order([*terms, *dynamic_profile.all_match_terms])
         if not terms:
             return {}
 
         state_filter = set(states or [])
-        grouped: dict[str, list[SearchResult]] = {}
+        grouped_candidates: dict[str, list[SearchResult]] = {}
         seen_pages: set[tuple[str, str, int]] = set()
         for doc in self.docs:
             state = doc.get("state", "UNK")
             if state_filter and state not in state_filter:
                 continue
-            if not text_matches_topic(doc.get("text", ""), terms):
+            text = doc.get("text", "")
+            topic_match = text_matches_topic(text, terms)
+            dynamic_match = (
+                text_matches_dynamic_topic_profile(text, dynamic_profile)
+                if dynamic_profile
+                else False
+            )
+            if not topic_match and not dynamic_match:
                 continue
 
             source_file = doc.get("source_file", "")
@@ -1052,10 +1450,13 @@ class AprIndex:
             if key in seen_pages:
                 continue
             seen_pages.add(key)
-            grouped.setdefault(state, [])
-            if len(grouped[state]) < max_per_state:
-                grouped[state].append(self._doc_to_result(doc, score=0.0))
+            score = topic_candidate_score(text, terms, dynamic_profile)
+            grouped_candidates.setdefault(state, []).append(self._doc_to_result(doc, score=score))
 
+        grouped: dict[str, list[SearchResult]] = {}
+        for state, results in grouped_candidates.items():
+            ranked = sorted(results, key=lambda result: result.score, reverse=True)
+            grouped[state] = ranked[:max_per_state]
         return dict(sorted(grouped.items()))
 
     def scan_reach_facts(self, states: list[str] | None = None, max_facts: int = 8) -> list[dict]:
@@ -1105,6 +1506,8 @@ def build_answer(question: str, index: AprIndex, states: list[str] | None = None
         return build_catalog_answer(question, index, intent)
     if intent.route == "cross_state_summary":
         return build_cross_state_summary_answer(question, index)
+    if intent.route == "topic_document_listing":
+        return build_topic_document_listing_answer(question, index)
     if is_cross_state_scan_question(question, requested_states):
         return build_cross_state_summary_answer(question, index)
 
@@ -1534,6 +1937,12 @@ def build_metadata_metric_answer(question: str, index: AprIndex) -> dict | None:
     wants_ranking = wants_largest or wants_smallest
     wants_state_group = bool(re.search(r"\bstates?\b", lower))
     wants_file_group = bool(re.search(r"\b(?:files?|pdfs?|documents?|reports?)\b", lower))
+    explicit_file_size_metric = bool(re.search(r"\b(?:file size|filesize|size|bytes?|mb|megabytes?)\b", lower))
+    explicit_page_metric = bool(re.search(r"\bpages?\b", lower))
+    explicit_chunk_metric = bool(re.search(r"\bchunks?\b", lower))
+    explicit_file_count_metric = bool(
+        re.search(r"\b(?:file count|number of files|how many files|reports per state|documents per state)\b", lower)
+    )
 
     metric = ""
     unit = ""
@@ -1541,7 +1950,7 @@ def build_metadata_metric_answer(question: str, index: AprIndex) -> dict | None:
     if re.search(r"\b(?:unreadable|extraction-coded|extraction coded)\b", lower):
         metric = "unreadable chunk count"
         source = payload.get("unreadable_chunk_count_by_state", {})
-    elif re.search(r"\b(?:file size|filesize|size|bytes?|mb|megabytes?)\b", lower):
+    elif explicit_file_size_metric or (wants_ranking and wants_file_group and not explicit_page_metric and not explicit_chunk_metric and not explicit_file_count_metric):
         metric = "file size"
         unit = "bytes"
         source = (
@@ -1549,21 +1958,21 @@ def build_metadata_metric_answer(question: str, index: AprIndex) -> dict | None:
             if wants_state_group
             else payload.get("file_size_bytes_by_file", {})
         )
-    elif re.search(r"\bpages?\b", lower):
+    elif explicit_page_metric:
         metric = "page count"
         source = (
             payload.get("page_count_by_state", {})
             if wants_state_group
             else payload.get("page_count_by_file", {})
         )
-    elif re.search(r"\bchunks?\b", lower):
+    elif explicit_chunk_metric:
         metric = "indexed chunk count"
         source = (
             payload.get("chunk_count_by_state", {})
             if wants_state_group and not wants_file_group
             else payload.get("chunk_count_by_file", {})
         )
-    elif re.search(r"\b(?:file count|number of files|how many files|reports per state|documents per state)\b", lower):
+    elif explicit_file_count_metric:
         metric = "file count"
         source = payload.get("state_file_counts", {}) if wants_state_group else {}
 
@@ -1627,6 +2036,8 @@ def should_use_catalog_metadata_fallback(question: str, intent: QueryIntent) -> 
 
 
 def is_simple_inventory_question(lower: str) -> bool:
+    if is_metadata_metric_question(lower):
+        return False
     return bool(
         re.search(r"\bhow many\s+(?:states?|files?|pdfs?|documents?|reports?)\b", lower)
         or asks_for_file_listing(lower)
@@ -1925,6 +2336,7 @@ def validate_topic_candidates_with_llm(
     question: str,
     topic_label: str,
     grouped: dict[str, list[SearchResult]],
+    dynamic_profile: DynamicTopicProfile | None = None,
 ) -> tuple[dict[str, list[SearchResult]], dict[str, str], list[str]]:
     if not grouped or not llm_is_configured():
         return grouped, {}, []
@@ -1937,6 +2349,10 @@ def validate_topic_candidates_with_llm(
         state_items[index : index + CROSS_STATE_SUMMARY_BATCH_SIZE]
         for index in range(0, len(state_items), CROSS_STATE_SUMMARY_BATCH_SIZE)
     ]
+    requires_reported_or_completed = bool(
+        re.search(r"\b(?:reported|completed|conducted|held|hosted|performed|during the reporting period)\b", question, re.IGNORECASE)
+    )
+    readable_topic = display_topic_label(topic_label, dynamic_profile)
 
     for batch in batches:
         batch_states = [state for state, _ in batch]
@@ -1958,7 +2374,13 @@ def validate_topic_candidates_with_llm(
             '{"states":[{"state":"ST","supported":true,"reason":"short reason"}]}.\n'
             "Mark supported=true only when the evidence describes a state activity, action, review, "
             "assessment, consultation, sampling, meeting, investigation, mitigation, or planned work "
-            f"directly related to {topic_label}. Mark supported=false for generic keyword mentions, "
+            f"directly related to {topic_label}. "
+            + (
+                "Because the user asked for reported/completed activity, mark supported=false when the evidence only says the state will consider, may consider, plans to, expects to, intends to, or proposes future work; in the reason, explicitly say it is planned/considered only and no completed/reported activity was found. "
+                if requires_reported_or_completed
+                else ""
+            )
+            + f"Mark supported=false for generic keyword mentions, "
             "general capabilities, unrelated activities, or text saying no activity was found."
         )
         try:
@@ -1978,7 +2400,13 @@ def validate_topic_candidates_with_llm(
             if decision.get("supported"):
                 confirmed[state] = state_results
             else:
-                rejected[state] = str(decision.get("reason") or f"LLM validation did not find supporting {topic_label} activity evidence.")
+                reason = str(decision.get("reason") or f"LLM validation did not find supporting {topic_label} activity evidence.").strip()
+                if requires_reported_or_completed and evidence_is_planned_or_considered_only(state_results, topic_label):
+                    reason = (
+                        "candidate evidence describes planned/proposed/considered work only; "
+                        f"no completed or reported {readable_topic} activity was found in the supplied evidence."
+                    )
+                rejected[state] = reason
 
     return confirmed, rejected, notes
 
@@ -2008,10 +2436,231 @@ def parse_validation_json(raw: str, expected_states: list[str]) -> dict[str, dic
     return decisions
 
 
+def validate_topic_files_with_llm(
+    question: str,
+    topic_label: str,
+    file_results: dict[str, list[SearchResult]],
+) -> tuple[dict[str, list[SearchResult]], dict[str, str], dict[str, str], list[str]]:
+    if not file_results or not llm_is_configured():
+        return file_results, {}, {}, []
+
+    confirmed: dict[str, list[SearchResult]] = {}
+    confirmed_reasons: dict[str, str] = {}
+    rejected: dict[str, str] = {}
+    notes: list[str] = []
+    file_items = list(file_results.items())
+    batches = [
+        file_items[index : index + CROSS_STATE_SUMMARY_BATCH_SIZE]
+        for index in range(0, len(file_items), CROSS_STATE_SUMMARY_BATCH_SIZE)
+    ]
+
+    for batch in batches:
+        batch_files = [source_file for source_file, _ in batch]
+        evidence = [
+            {
+                "source_file": result.source_file,
+                "state": result.state,
+                "page": result.page,
+                "evidence_type": result.evidence_type,
+                "text": clean_page_text(result.text),
+            }
+            for _, results in batch
+            for result in results[:CROSS_STATE_VALIDATION_EVIDENCE_PER_STATE]
+        ]
+        validation_question = (
+            f"Validate whether each listed APR report file has supporting evidence for this user question: {question}\n"
+            f"Topic label: {topic_label}. Candidate files: {', '.join(batch_files)}.\n"
+            "Return only JSON with this shape: "
+            '{"files":[{"source_file":"name.pdf","supported":true,"reason":"short reason"}]}.\n'
+            "Mark supported=true only when the evidence directly mentions, discusses, uses, references, "
+            "or reports the requested topic in that file. Mark supported=false for broad related concepts, "
+            "generic activity text, unrelated mentions, or evidence that does not actually support the user's wording."
+        )
+        try:
+            raw = generate_analyst_answer(validation_question, evidence)
+            validated = parse_file_validation_json(raw, batch_files)
+        except Exception as exc:
+            notes.append(f"LLM file validation failed for {', '.join(batch_files)}: {exc}")
+            for source_file, results in batch:
+                confirmed[source_file] = results
+            continue
+
+        for source_file, results in batch:
+            decision = validated.get(source_file)
+            if not decision:
+                confirmed[source_file] = results
+                continue
+            if decision.get("supported"):
+                confirmed[source_file] = results
+                confirmed_reasons[source_file] = str(decision.get("reason") or "").strip()
+            else:
+                rejected[source_file] = str(
+                    decision.get("reason") or f"LLM validation did not find supporting {topic_label} evidence."
+                ).strip()
+    return confirmed, confirmed_reasons, rejected, notes
+
+
+def parse_file_validation_json(raw: str, expected_files: list[str]) -> dict[str, dict]:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        text = match.group(0)
+    payload = json.loads(text)
+    items = payload.get("files", []) if isinstance(payload, dict) else []
+    expected_by_lower = {source_file.lower(): source_file for source_file in expected_files}
+    decisions: dict[str, dict] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        source_file_raw = str(item.get("source_file", "")).strip()
+        source_file = expected_by_lower.get(source_file_raw.lower())
+        if not source_file:
+            continue
+        decisions[source_file] = {
+            "supported": bool(item.get("supported")),
+            "reason": str(item.get("reason", "")).strip(),
+        }
+    return decisions
+
+
+def build_readable_match_reason(
+    source_file: str,
+    results: list[SearchResult],
+    topic_label: str,
+    dynamic_profile: DynamicTopicProfile | None = None,
+) -> str:
+    terms = unique_preserve_order(
+        [
+            *topic_terms(topic_label),
+            *(dynamic_profile.all_match_terms if dynamic_profile else []),
+        ]
+    )
+    scored_sentences: list[tuple[float, str]] = []
+    for result in results:
+        text = clean_page_text(result.text)
+        sentences = re.split(r"(?<=[.!?])\s+|\n+", text)
+        for sentence in sentences:
+            sentence = compact_text(sentence.strip(), 260)
+            if not sentence:
+                continue
+            score = topic_candidate_score(sentence, terms, dynamic_profile)
+            if score > 0:
+                scored_sentences.append((score, sentence))
+    if scored_sentences:
+        best = sorted(scored_sentences, key=lambda item: item[0], reverse=True)[0][1]
+        return best
+    if results:
+        return f"{source_file} contains candidate evidence related to {display_topic_label(topic_label, dynamic_profile)} on the cited page(s)."
+    return f"{source_file} matched the requested topic."
+
+
+def build_topic_document_listing_answer(question: str, index: AprIndex) -> dict:
+    topic = extract_cross_state_topic(question)
+    dynamic_profile = build_dynamic_topic_profile(question, topic)
+    topic_label = display_topic_label(topic or "the requested topic", dynamic_profile)
+    candidate_grouped = index.scan_topic(
+        topic,
+        max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE,
+        dynamic_profile=dynamic_profile,
+    )
+    if not candidate_grouped:
+        return {
+            "answer": (
+                f"I searched all {index.file_count} indexed APR files and found no reports with "
+                f"supporting indexed evidence for {topic_label}."
+            ),
+            "states": [],
+            "citations": [],
+            "results": [],
+            "answer_mode": "topic_document_listing",
+        }
+
+    file_results: dict[str, list[SearchResult]] = {}
+    for state_results in candidate_grouped.values():
+        for result in state_results:
+            file_results.setdefault(result.source_file, []).append(result)
+    file_results, confirmed_reasons, rejected_files, validation_notes = validate_topic_files_with_llm(
+        question,
+        topic_label,
+        file_results,
+    )
+
+    ranked_files = sorted(
+        file_results.items(),
+        key=lambda item: max((result.score for result in item[1]), default=0.0),
+        reverse=True,
+    )
+    citations = []
+    citation_seen = set()
+    flat_results: list[SearchResult] = []
+    lines = [
+        f"I searched all {index.file_count} indexed APR files.",
+        f"Search method: {topic_matching_method(topic_terms(topic), dynamic_profile)}.",
+        f"LLM file validation: {'applied to candidate report evidence' if llm_is_configured() else 'not applied because no LLM is configured'}.",
+        f"I found {topic_label} evidence in {len(ranked_files)} report file(s).",
+        "",
+        "| Report file | State | Evidence pages | Why it matched |",
+        "|---|---|---|---|",
+    ]
+    if validation_notes:
+        lines.insert(3, "Validation note: " + " | ".join(validation_notes))
+    for source_file, results in ranked_files:
+        results = sorted(results, key=lambda result: result.score, reverse=True)[:3]
+        flat_results.extend(results)
+        pages = ", ".join(str(result.page) for result in results)
+        state = results[0].state if results else infer_state_from_name(source_file)
+        reason = confirmed_reasons.get(source_file) or build_readable_match_reason(
+            source_file,
+            results,
+            topic,
+            dynamic_profile,
+        )
+        lines.append(f"| {source_file} | {state} | {pages} | {reason} |")
+        for result in results:
+            key = (result.source_file, result.page)
+            if key in citation_seen:
+                continue
+            citations.append(
+                {
+                    "state": result.state,
+                    "source_file": result.source_file,
+                    "page": result.page,
+                    "snippet": compact_text(clean_page_text(result.text), 320),
+                    "evidence_type": result.evidence_type,
+                }
+            )
+            citation_seen.add(key)
+
+    if rejected_files:
+        reason_to_files: dict[str, list[str]] = {}
+        for source_file, reason in rejected_files.items():
+            reason_to_files.setdefault(reason, []).append(source_file)
+        lines.append("")
+        lines.append("Candidate report files rejected by validation:")
+        for reason, source_files in reason_to_files.items():
+            lines.append(f"- **{', '.join(sorted(source_files))}** - {reason}")
+
+    return {
+        "answer": "\n".join(lines),
+        "states": sorted({result.state for result in flat_results}),
+        "citations": citations,
+        "results": [result.to_dict() for result in flat_results],
+        "answer_mode": "topic_document_listing",
+    }
+
+
 def build_cross_state_scan_answer(question: str, index: AprIndex) -> dict:
     topic = extract_cross_state_topic(question)
-    terms = topic_terms(topic)
-    candidate_grouped = index.scan_topic(topic, max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE)
+    dynamic_profile = build_dynamic_topic_profile(question, topic)
+    terms = unique_preserve_order([*topic_terms(topic), *dynamic_profile.all_match_terms])
+    candidate_grouped = index.scan_topic(
+        topic,
+        max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE,
+        dynamic_profile=dynamic_profile,
+    )
     topic_label = topic or "the requested topic"
     candidate_grouped, local_rejected_states = filter_topic_candidates_locally(
         topic_label,
@@ -2022,11 +2671,12 @@ def build_cross_state_scan_answer(question: str, index: AprIndex) -> dict:
         question,
         topic_label,
         candidate_grouped,
+        dynamic_profile,
     )
     rejected_states = {**local_rejected_states, **rejected_states}
     missing_states = [state for state in index.states if state not in grouped]
     if not grouped:
-        reason_lines = build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states)
+        reason_lines = build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states, dynamic_profile)
         return {
             "answer": (
                 f"I searched all {index.file_count} indexed APR files and found no states with "
@@ -2044,7 +2694,7 @@ def build_cross_state_scan_answer(question: str, index: AprIndex) -> dict:
     citation_seen = set()
     lines = [
         f"I searched all {index.file_count} indexed APR files.",
-        f"Search method: {topic_matching_method(terms)}.",
+        f"Search method: {topic_matching_method(terms, dynamic_profile)}.",
         f"LLM validation: {'applied to candidate state evidence' if llm_is_configured() else 'not applied because no LLM is configured'}.",
         f"I found {topic_label} evidence in {len(grouped)} states.",
     ]
@@ -2071,7 +2721,7 @@ def build_cross_state_scan_answer(question: str, index: AprIndex) -> dict:
     if missing_states:
         lines.append("")
         lines.append("States without supporting indexed evidence and why:")
-        lines.extend(build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states))
+        lines.extend(build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states, dynamic_profile))
 
     flat_results = [result.to_dict() for state_results in grouped.values() for result in state_results]
     return {
@@ -2085,9 +2735,14 @@ def build_cross_state_scan_answer(question: str, index: AprIndex) -> dict:
 
 def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
     topic = extract_cross_state_topic(question)
-    terms = topic_terms(topic)
+    dynamic_profile = build_dynamic_topic_profile(question, topic)
+    terms = unique_preserve_order([*topic_terms(topic), *dynamic_profile.all_match_terms])
     topic_label = topic or "the requested topic"
-    candidate_grouped = index.scan_topic(topic, max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE)
+    candidate_grouped = index.scan_topic(
+        topic,
+        max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE,
+        dynamic_profile=dynamic_profile,
+    )
     candidate_grouped, local_rejected_states = filter_topic_candidates_locally(
         topic_label,
         candidate_grouped,
@@ -2097,11 +2752,12 @@ def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
         question,
         topic_label,
         candidate_grouped,
+        dynamic_profile,
     )
     rejected_states = {**local_rejected_states, **rejected_states}
     missing_states = [state for state in index.states if state not in grouped]
     if not grouped:
-        reason_lines = build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states)
+        reason_lines = build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states, dynamic_profile)
         return {
             "answer": (
                 f"I searched all {index.file_count} indexed APR files and found no states with "
@@ -2142,7 +2798,7 @@ def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
     ]
     lines = [
         f"I searched all {index.file_count} indexed APR files.",
-        f"Search method: {topic_matching_method(terms)}.",
+        f"Search method: {topic_matching_method(terms, dynamic_profile)}.",
         f"LLM validation: {'applied to candidate state evidence' if llm_is_configured() else 'not applied because no LLM is configured'}.",
         (
             f"I found {topic_label} evidence in {len(grouped)} states and summarized it in "
@@ -2187,7 +2843,7 @@ def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
 
     if missing_states:
         lines.append("States without supporting indexed evidence and why:")
-        lines.extend(build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states))
+        lines.extend(build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states, dynamic_profile))
 
     answer = "\n".join(lines).strip()
     citations = add_answer_citations(answer, citations, index)
@@ -2205,8 +2861,10 @@ def build_no_evidence_reason_lines(
     states: list[str],
     topic_label: str,
     rejected_states: dict[str, str] | None = None,
+    dynamic_profile: DynamicTopicProfile | None = None,
 ) -> list[str]:
     rejected_states = rejected_states or {}
+    readable_topic = display_topic_label(topic_label, dynamic_profile)
     reason_to_states: dict[str, list[str]] = {}
     for state in states:
         if state in rejected_states:
@@ -2230,8 +2888,8 @@ def build_no_evidence_reason_lines(
             ).append(state)
             continue
         reason_to_states.setdefault(
-            f"searched the indexed APR text with {topic_matching_method(topic_terms(topic_label))}, "
-            f"but found no supporting {topic_label} evidence.",
+            f"searched the indexed APR text with {topic_matching_method(topic_terms(topic_label), dynamic_profile)}, "
+            f"but found no supporting {readable_topic} evidence.",
             [],
         ).append(state)
 
