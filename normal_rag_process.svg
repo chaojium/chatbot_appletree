@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720">
+  <defs>
+    <style>
+      .title { font: 700 30px Arial, sans-serif; fill: #17324d; }
+      .subtitle { font: 16px Arial, sans-serif; fill: #4c5f6e; }
+      .box { fill: #ffffff; stroke: #6586a0; stroke-width: 2; rx: 8; }
+      .blue { fill: #eaf4ff; stroke: #4d83b7; }
+      .green { fill: #ecf8ef; stroke: #4b9b61; }
+      .yellow { fill: #fff7df; stroke: #c99b2b; }
+      .red { fill: #fff0f0; stroke: #c66a6a; }
+      .text { font: 17px Arial, sans-serif; fill: #20313d; }
+      .small { font: 14px Arial, sans-serif; fill: #405665; }
+      .label { font: 700 14px Arial, sans-serif; fill: #31506a; }
+      .arrow { stroke: #35546b; stroke-width: 2.5; fill: none; marker-end: url(#arrowhead); }
+    </style>
+    <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#35546b"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="720" fill="#f8fbfd"/>
+  <text x="50" y="55" class="title">Normal RAG Process</text>
+  <text x="50" y="82" class="subtitle">Retrieval-Augmented Generation: search documents first, then ask the LLM to answer from selected evidence.</text>
+
+  <rect x="60" y="140" width="220" height="110" class="box blue"/>
+  <text x="85" y="175" class="text">Documents</text>
+  <text x="85" y="203" class="small">PDFs, Word files, web pages,</text>
+  <text x="85" y="225" class="small">or other source material</text>
+
+  <rect x="350" y="140" width="230" height="110" class="box blue"/>
+  <text x="375" y="175" class="text">Split into chunks</text>
+  <text x="375" y="203" class="small">Break long documents into</text>
+  <text x="375" y="225" class="small">smaller searchable pieces</text>
+
+  <rect x="650" y="140" width="230" height="110" class="box green"/>
+  <text x="675" y="175" class="text">Create index</text>
+  <text x="675" y="203" class="small">Store text chunks plus</text>
+  <text x="675" y="225" class="small">metadata and embeddings</text>
+
+  <rect x="60" y="360" width="220" height="110" class="box yellow"/>
+  <text x="85" y="395" class="text">User question</text>
+  <text x="85" y="423" class="small">Example: What activities</text>
+  <text x="85" y="445" class="small">were reported?</text>
+
+  <rect x="350" y="360" width="230" height="110" class="box yellow"/>
+  <text x="375" y="395" class="text">Search index</text>
+  <text x="375" y="423" class="small">Find chunks that best match</text>
+  <text x="375" y="445" class="small">the question</text>
+
+  <rect x="650" y="360" width="230" height="110" class="box yellow"/>
+  <text x="675" y="395" class="text">Select top-k chunks</text>
+  <text x="675" y="423" class="small">Send only the strongest</text>
+  <text x="675" y="445" class="small">matches, not all documents</text>
+
+  <rect x="950" y="360" width="210" height="110" class="box green"/>
+  <text x="975" y="395" class="text">LLM answer</text>
+  <text x="975" y="423" class="small">Model writes response</text>
+  <text x="975" y="445" class="small">using retrieved evidence</text>
+
+  <rect x="250" y="545" width="740" height="130" class="box red"/>
+  <text x="275" y="578" class="text">Main limitations</text>
+  <text x="275" y="606" class="small">A larger top-k helps only when the right chunk was ranked just below the cutoff.</text>
+  <text x="275" y="628" class="small">RAG can still miss evidence if extraction/OCR is poor, wording differs from the query,</text>
+  <text x="275" y="650" class="small">too many noisy chunks crowd the prompt, or the question needs complete aggregation</text>
+  <text x="275" y="672" class="small">across files/states rather than best-match retrieval.</text>
+
+  <path d="M280 195 L350 195" class="arrow"/>
+  <path d="M580 195 L650 195" class="arrow"/>
+  <path d="M765 250 C765 300, 500 310, 465 360" class="arrow"/>
+  <path d="M280 415 L350 415" class="arrow"/>
+  <path d="M580 415 L650 415" class="arrow"/>
+  <path d="M880 415 L950 415" class="arrow"/>
+  <path d="M765 470 C765 515, 700 535, 650 545" class="arrow"/>
+</svg>

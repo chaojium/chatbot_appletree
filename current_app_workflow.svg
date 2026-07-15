@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1180" viewBox="0 0 1500 1180">
+  <defs>
+    <style>
+      .title { font: 700 30px Arial, sans-serif; fill: #17324d; }
+      .subtitle { font: 16px Arial, sans-serif; fill: #465a69; }
+      .section { font: 700 18px Arial, sans-serif; fill: #17324d; }
+      .text { font: 15px Arial, sans-serif; fill: #20313d; }
+      .small { font: 13px Arial, sans-serif; fill: #405665; }
+      .box { fill: #ffffff; stroke: #6f8fa8; stroke-width: 2; rx: 8; }
+      .blue { fill: #eaf4ff; stroke: #4e85bd; }
+      .green { fill: #ecf8ef; stroke: #4b9b61; }
+      .yellow { fill: #fff7df; stroke: #c79a2b; }
+      .red { fill: #fff0f0; stroke: #c66a6a; }
+      .gray { fill: #f3f6f8; stroke: #8494a0; }
+      .arrow { stroke: #35546b; stroke-width: 2.5; fill: none; marker-end: url(#arrowhead); }
+      .dash { stroke-dasharray: 7 5; }
+      .label { font: 700 13px Arial, sans-serif; fill: #31506a; }
+    </style>
+    <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#35546b"/>
+    </marker>
+  </defs>
+
+  <rect width="1500" height="1180" fill="#f8fbfd"/>
+  <text x="50" y="55" class="title">Current APR Analyst App Workflow</text>
+  <text x="50" y="82" class="subtitle">Root app uses data/apr_index.json and data/manifest.json. It is not using rag_only_app/data.</text>
+
+  <text x="50" y="125" class="section">1. Sources, Uploads, and Index</text>
+  <rect x="50" y="150" width="255" height="118" class="box blue"/>
+  <text x="70" y="180" class="text">Source PDFs</text>
+  <text x="70" y="205" class="small">38 APR PDFs</text>
+  <text x="70" y="227" class="small">Edits for AI Review folder</text>
+  <text x="70" y="249" class="small">Original indexed collection</text>
+
+  <rect x="50" y="295" width="255" height="118" class="box blue"/>
+  <text x="70" y="325" class="text">Choose PDFs / Upload</text>
+  <text x="70" y="350" class="small">POST /api/upload</text>
+  <text x="70" y="372" class="small">Stores uploaded PDFs in</text>
+  <text x="70" y="394" class="small">data/uploaded_pdfs</text>
+
+  <rect x="365" y="220" width="285" height="118" class="box blue"/>
+  <text x="385" y="250" class="text">PDF ingest</text>
+  <text x="385" y="275" class="small">scripts/ingest_pdfs.py</text>
+  <text x="385" y="297" class="small">append_pdf_to_index()</text>
+  <text x="385" y="319" class="small">state, file, page, chunk text</text>
+
+  <rect x="710" y="150" width="285" height="145" class="box green"/>
+  <text x="730" y="180" class="text">data/apr_index.json</text>
+  <text x="730" y="205" class="small">Main chunk store</text>
+  <text x="730" y="227" class="small">38 files, 2172 chunks</text>
+  <text x="730" y="249" class="small">Used by AprIndex at runtime</text>
+  <text x="730" y="271" class="small">Rebuilt/reloaded after upload</text>
+
+  <rect x="1055" y="150" width="345" height="145" class="box green"/>
+  <text x="1075" y="180" class="text">data/manifest.json</text>
+  <text x="1075" y="205" class="small">Inventory metadata</text>
+  <text x="1075" y="227" class="small">files, states, years, page counts</text>
+  <text x="1075" y="249" class="small">file sizes, chunks, unreadable chunks</text>
+  <text x="1075" y="271" class="small">Catalog answers cite PDFs, not manifest</text>
+
+  <path d="M305 205 C330 220, 340 250, 365 268" class="arrow"/>
+  <path d="M305 354 C330 335, 340 305, 365 290" class="arrow"/>
+  <path d="M650 278 L710 225" class="arrow"/>
+  <path d="M995 222 L1055 222" class="arrow"/>
+
+  <text x="50" y="475" class="section">2. User Question Routing</text>
+  <rect x="50" y="500" width="260" height="105" class="box gray"/>
+  <text x="70" y="530" class="text">User asks question</text>
+  <text x="70" y="555" class="small">Browser UI calls /api/chat</text>
+  <text x="70" y="577" class="small">server.py -> build_answer()</text>
+
+  <rect x="365" y="480" width="305" height="150" class="box yellow"/>
+  <text x="385" y="510" class="text">Intent classifier</text>
+  <text x="385" y="535" class="small">Catalog / inventory</text>
+  <text x="385" y="557" class="small">State-year coverage</text>
+  <text x="385" y="579" class="small">Cross-state topic scan</text>
+  <text x="385" y="601" class="small">Normal RAG fallback</text>
+
+  <path d="M310 552 L365 552" class="arrow"/>
+
+  <rect x="735" y="420" width="300" height="118" class="box green"/>
+  <text x="755" y="450" class="text">Catalog / Inventory</text>
+  <text x="755" y="475" class="small">File lists, file counts, years</text>
+  <text x="755" y="497" class="small">State coverage, sizes, pages</text>
+  <text x="755" y="519" class="small">Metadata answer + PDF citations</text>
+
+  <rect x="735" y="565" width="300" height="135" class="box blue"/>
+  <text x="755" y="595" class="text">Cross-State Topic</text>
+  <text x="755" y="620" class="small">Which/list/summarize states</text>
+  <text x="755" y="642" class="small">with activities related to a topic</text>
+  <text x="755" y="664" class="small">Exhaustive scan + LLM validation</text>
+  <text x="755" y="686" class="small">Batched summaries, 8 states/batch</text>
+
+  <rect x="735" y="745" width="300" height="125" class="box gray"/>
+  <text x="755" y="775" class="text">Normal RAG</text>
+  <text x="755" y="800" class="small">State-specific or open-ended</text>
+  <text x="755" y="822" class="small">Hybrid BM25 + vector search</text>
+  <text x="755" y="844" class="small">Top-k = 20</text>
+
+  <path d="M670 525 C700 500, 705 480, 735 475" class="arrow"/>
+  <path d="M670 555 C700 575, 705 625, 735 635" class="arrow"/>
+  <path d="M670 595 C700 650, 705 800, 735 810" class="arrow"/>
+
+  <text x="1090" y="375" class="section">3. Answer and Evidence Paths</text>
+  <rect x="1090" y="400" width="350" height="125" class="box green"/>
+  <text x="1110" y="430" class="text">Catalog / coverage answer</text>
+  <text x="1110" y="455" class="small">Answered from index/manifest metadata</text>
+  <text x="1110" y="477" class="small">Inline file refs: [PDF, page 1]</text>
+  <text x="1110" y="499" class="small">Evidence panel links to PDF files</text>
+
+  <rect x="1090" y="555" width="350" height="160" class="box blue"/>
+  <text x="1110" y="585" class="text">Validated cross-state summary</text>
+  <text x="1110" y="610" class="small">Scan all indexed chunks</text>
+  <text x="1110" y="632" class="small">Candidate filtering</text>
+  <text x="1110" y="654" class="small">LLM validation layer</text>
+  <text x="1110" y="676" class="small">Batch summaries and no-evidence reasons</text>
+  <text x="1110" y="698" class="small">Local fallback if remote LLM batch fails</text>
+
+  <rect x="1090" y="745" width="350" height="125" class="box gray"/>
+  <text x="1110" y="775" class="text">Normal RAG answer</text>
+  <text x="1110" y="800" class="small">Hybrid retrieval returns top 20 chunks</text>
+  <text x="1110" y="822" class="small">LLM answers from supplied evidence</text>
+  <text x="1110" y="844" class="small">Falls back locally if LLM fails</text>
+
+  <path d="M1035 478 L1090 462" class="arrow"/>
+  <path d="M1035 635 L1090 635" class="arrow"/>
+  <path d="M1035 810 L1090 808" class="arrow"/>
+
+  <text x="50" y="1065" class="section">4. Outputs, Downloads, and Reliability</text>
+  <rect x="50" y="1090" width="410" height="65" class="box green"/>
+  <text x="70" y="1118" class="text">Every assistant response keeps Evidence used</text>
+  <text x="70" y="1140" class="small">PDF source, page, snippet; no manifest-only user references</text>
+
+  <rect x="510" y="1090" width="395" height="65" class="box blue"/>
+  <text x="530" y="1118" class="text">Export Word / Export Word Report</text>
+  <text x="530" y="1140" class="small">POST /api/export-report -> .docx with evidence appendix</text>
+
+  <rect x="955" y="1090" width="445" height="65" class="box red"/>
+  <text x="975" y="1118" class="text">Azure APIM LLM calls</text>
+  <text x="975" y="1140" class="small">Sanitizes disabled 127.0.0.1:9 proxy before token/model calls</text>
+</svg>

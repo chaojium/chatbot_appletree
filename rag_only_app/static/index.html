@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>APR Analyst</title>
+    <link rel="stylesheet" href="/styles.css?v=20260709-thinking16" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <h2>APPLETREE APR Analyst</h2>
+            <p id="statusText">Loading index status...</p>
+          </div>
+          <div class="topbar-actions">
+            <form id="uploadForm" class="upload-form">
+              <label class="upload-picker">
+                <input id="pdfUpload" type="file" accept="application/pdf,.pdf" multiple />
+                <span>Choose PDFs</span>
+              </label>
+              <button id="uploadButton" type="submit" class="ghost-button">Upload</button>
+              <span id="uploadStatus" class="upload-status" aria-live="polite"></span>
+            </form>
+            <button id="clearButton" class="ghost-button">Clear</button>
+          </div>
+        </header>
+
+        <section id="messages" class="messages">
+          <article class="message assistant">
+            <div class="message-label">Analyst</div>
+            <p>Ask a question about APPLETREE APR activities. Include a state abbreviation when you want the answer scoped to one APR.</p>
+          </article>
+        </section>
+
+        <form id="chatForm" class="composer">
+          <textarea id="questionInput" rows="3" placeholder="Example: What did AZ report for CSPECE screening?"></textarea>
+          <div id="composerStatus" class="composer-status" aria-live="polite"></div>
+          <button type="submit" onclick="window.__showPendingAssistant && window.__showPendingAssistant()">Ask</button>
+        </form>
+      </main>
+
+      <aside class="evidence">
+        <div class="evidence-header">
+          <h2>Evidence</h2>
+          <p>Source PDF pages and snippets</p>
+        </div>
+        <div id="citationList" class="citation-list">
+          <div class="empty-state">Citations will appear after a search.</div>
+        </div>
+      </aside>
+    </div>
+
+    <script>
+      window.__showPendingAssistant = function () {
+        var messages = document.querySelector("#messages");
+        if (!messages) {
+          return;
+        }
+        var existing = document.querySelector("#pendingAssistantMessage");
+        if (existing) {
+          messages.appendChild(existing);
+          messages.scrollTop = messages.scrollHeight;
+          existing.scrollIntoView({ block: "end", inline: "nearest" });
+          return;
+        }
+        var article = document.createElement("article");
+        article.id = "pendingAssistantMessage";
+        article.className = "message assistant thinking-placeholder";
+        article.innerHTML = '<div class="message-label">Analyst</div><div class="message-body">Thinking...</div>';
+        messages.appendChild(article);
+        messages.scrollTop = messages.scrollHeight;
+        article.scrollIntoView({ block: "end", inline: "nearest" });
+      };
+    </script>
+    <script src="/app.js?v=20260709-thinking16"></script>
+  </body>
+</html>
