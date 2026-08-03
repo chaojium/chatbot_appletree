@@ -6,7 +6,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.config import INDEX_PATH, MANIFEST_PATH, PDF_DIR, UPLOAD_PDF_DIR, VISUAL_INDEX_PATH
-from app.rag_core import detect_categories, detect_years, extracted_text_is_unreadable, infer_state_from_name
+from app.rag_core import (
+    detect_categories,
+    extracted_text_is_unreadable,
+    infer_report_years,
+    infer_state_from_name,
+)
 
 try:
     from pypdf import PdfReader
@@ -170,7 +175,10 @@ def write_index_payload(
         for path in sorted(pdf_files, key=lambda item: item.name.lower())
     }
     file_to_state = {source_file: infer_state_from_name(source_file) for source_file in source_files}
-    file_to_years = {source_file: detect_years(source_file) for source_file in source_files}
+    file_to_years = {
+        source_file: infer_report_years(source_file, documents)
+        for source_file in source_files
+    }
     year_to_files: dict[str, list[str]] = {}
     year_to_states: dict[str, list[str]] = {}
     state_to_files: dict[str, list[str]] = {}
@@ -228,7 +236,7 @@ def write_index_payload(
 
     payload = {
         "index_version": 2,
-        "ingest_version": "pdf_text_metadata_v2",
+        "ingest_version": "pdf_text_metadata_v3",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "pdf_dir": str(PDF_DIR),
         "upload_pdf_dir": str(UPLOAD_PDF_DIR),
@@ -266,6 +274,11 @@ def write_index_payload(
     index_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     manifest = {key: value for key, value in payload.items() if key != "documents"}
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    # The passage index remains the RAG store.  A separate immutable analytics
+    # run records file/page coverage for later deterministic aggregation.
+    from app.activity_store import create_coverage_run
+
+    payload["activity_extraction_run"] = create_coverage_run(pdf_files, documents)
     return payload
 
 

@@ -1,0 +1,17 @@
+{
+  "latest_run": {
+    "coverage_status": "partial",
+    "created_at": "2026-07-31T02:13:58.193201+00:00",
+    "discovered_file_count": 38,
+    "expected_file_count": 38,
+    "failed_file_count": 0,
+    "indexed_file_count": 38,
+    "metadata_json": "{\"page_status_counts\": {\"empty\": 1, \"text_extracted\": 1430, \"unreadable\": 175}, \"source_files\": [\"AK APR 2023.pdf\", \"AK APR 2024.pdf\", \"AK APR 2025_edits.pdf\", \"AR APR 2025_edits.pdf\", \"AZ APR 2025_edits.pdf\", \"CO APR 2025 SaveAsPDF.pdf\", \"CT APR 2025_edits.pdf\", \"FL APR 2025_edits.pdf\", \"GA APR 2025_edits.pdf\", \"ID APR 2025 SaveAsPDF.pdf\", \"IL APR 2025 SaveAsPDF.pdf\", \"LA APR 2025_edits.pdf\", \"MA APR 2025_edits.pdf\", \"MI APR 2025_edits.pdf\", \"MN APR 2025 SaveAsPDF.pdf\", \"MO APR 2025_edits.pdf\", \"MT APR 2025_edits.pdf\", \"NC 2025 APR_edits.pdf\", \"NH APR 2025_edits.pdf\", \"NJ APR 2025_edits.pdf\", \"NM APR 2025_edits.pdf\", \"NY APR 2025_edits.pdf\", \"OH APR 2025 SaveAsPDF.pdf\", \"OR APR 2025 SaveAsPDF.pdf\", \"PA APR 2025_edits.pdf\", \"RI APR 2023.pdf\", \"RI APR 2024.pdf\", \"RI APR 2025_edits.pdf\", \"TN Save As PDF 6-2-26 Test.pdf\", \"TX APR 2025_edits.pdf\", \"UT APR 2025_edits.pdf\", \"VA APR 2025 SaveAsPDF.pdf\", \"WA APR 2023.pdf\", \"WA APR 2024.pdf\", \"WA APR 2025_edits.pdf\", \"WI APR 2023.pdf\", \"WI APR 2024.pdf\", \"WI APR 2025_edits.pdf\"]}",
+    "model_name": null,
+    "opened_file_count": 38,
+    "prompt_version": null,
+    "run_id": "run-20260731T021356Z-e75a134e",
+    "source_count": 38,
+    "unresolved_page_count": 176
+  }
+}

@@ -11,9 +11,12 @@ Local prototype for searching and chatting over 30 APPLETREE APR PDF files.
   - state-filtered search,
   - chat-style questions,
   - cited source snippets,
-  - quick APR category prompts.
+- quick APR category prompts,
+- topic highlighting in answers and evidence snippets for supported terms and synonyms (for example, vapor intrusion, soil vapor, soil gas, and indoor air).
 
-The retrieval engine uses a local hybrid search path: deterministic metadata routing for inventory questions, exhaustive cross-state scans for "which states have X" questions, and FAISS-backed vector search plus BM25-style lexical scoring for normal RAG questions. When Azure OpenAI/APIM environment variables are configured, the backend sends the retrieved APR evidence to the model so the final answer reads like a public health analyst response instead of raw search snippets. If the LLM is not configured or the call fails, the app falls back to local cited extraction.
+The retrieval engine uses a local hybrid search path: deterministic metadata routing for inventory questions, exhaustive keyword/profile scans augmented with per-state FAISS vector candidates for "which states have X" questions, and FAISS-backed vector search plus BM25-style lexical scoring for normal RAG questions. When Azure OpenAI/APIM environment variables are configured, the backend sends the retrieved APR evidence to the model so the final answer reads like a public health analyst response instead of raw search snippets. If the LLM is not configured or the call fails, the app falls back to local cited extraction.
+
+The deterministic router remains authoritative for exact analytics, clear inventory questions, known state scope, and other protected routes. When catalog, report-content, and cross-state signals overlap, a constrained LLM classifier may adjudicate among known routes. Low-confidence or malformed classifier results use evidence-grounded general RAG only when the question does not require an exact, exhaustive, absence, or unresolved-scope answer.
 
 ## Setup
 
@@ -63,11 +66,71 @@ Uploaded PDFs are local data and are ignored by git.
 
 The app routes questions before retrieval:
 
+- `clarification_required`: bounded references such as “all four states,”
+  “both states,” or “these states” pause before retrieval unless the matching
+  state set is named or selected. This is distinct from the global phrase “all
+  states.” The browser retains a pending clarification, so a concise affirmative
+  reply such as “Yes” reuses the original question and applies the suggested
+  state set instead of treating “Yes” as a new search query. Suggested states
+  are temporary for that confirmed request and do not become persistent filters
+  for later questions; manually selected filters remain persistent.
 - `catalog`: inventory questions such as "how many APRs did we receive for 2025" are answered from manifest metadata, with year filtering.
-- `cross_state_scan`: broad content questions such as "which states have vapor intrusion activity" scan all indexed chunks across states.
+- `cross_state_scan`: broad content questions such as "which states have vapor intrusion activity" scan all indexed chunks and add the top vector candidates from each state before evidence validation.
+- `cross_state_metric`: ranked content questions such as "which state reported the highest number of completed health consultations" scan all states, separate distinct reported measures, and rank only the measure requested. Related numbered evidence that is planned, in progress, historical, or a different subtype is disclosed but not counted.
 - `rag_llm`: state-specific or content-summary questions use hybrid vector/BM25 retrieval and then the analyst LLM answer layer.
 
 The vector backend is shown in the status line. It should read `Vector: faiss` when `faiss-cpu` is installed; otherwise the same vector code falls back to NumPy search.
+
+### Metric interpretation
+
+The app does not combine similar-looking metrics. For example, a Health Consultation and a Letter Health Consultation remain separate reported measures. When a user asks for completed Health Consultations, the response ranks only explicitly completed HCs and shows related LHC, draft, planned, progress-only, or historical counts separately with the reason they were excluded.
+
+All answer paths apply evidence-role filtering: directly qualifying evidence is
+shown in the main findings, excluded evidence is reduced to a short status
+reason, and full raw passages remain in the clickable Evidence panel.
+
+## Structured analytics and human review
+
+`data/apr_index.json` remains the passage-level RAG index. Exact corpus-wide counts, rankings, comparisons, equality/absence claims, and deterministic analytical listings use the separate SQLite analytics store at `data/activity_records.sqlite3`. A positive request such as “list all states with vapor intrusion activity” remains evidence discovery from indexed passages, not an exact activity count.
+
+Every normal PDF ingest creates a new immutable coverage run that records source checksums, page extraction status, and unresolved pages. Until coverage is complete and structured records are accepted, questions that depend on exact activity identity, deduplication, or complete-corpus absence return a transparent unsupported/partial-coverage response.
+
+Identifiable APR metric questions use a two-tier workflow. If authoritative
+reviewed records are unavailable, the app immediately returns the bounded,
+LLM-validated evidence result and labels it provisional and pending human
+review. Human review can then accept, correct, or reject ambiguous measures.
+Questions that require exact activity identity, deduplication, or a
+complete-corpus absence claim remain blocked until reviewed records and coverage
+support them.
+
+Annual and multi-column metric tables receive an additional cell-level evidence
+audit. Each value must be explicitly associated with the requested measure in
+the same source sentence, clause, or table row. A neighboring measure on the
+same page is not treated as a synonym, even if the two values happen to match in
+one reporting year.
+
+For named-state questions that combine a metric with a causal explanation (for
+example, asking which year peaked and what drove the peak), the app uses the
+document-analysis path so the numeric evidence and explanatory APR context stay
+together. Metric-only counts and comparisons remain on structured analytics.
+
+Independent cross-state LLM validation and synthesis batches run concurrently
+to reduce interactive wait time. `CROSS_STATE_LLM_WORKERS` controls the bounded
+concurrency (default `3`, maximum `4`); set it to `1` if an API gateway requires
+strictly sequential requests.
+
+To stage LLM-extracted activity and metric candidates for review, run a deliberately bounded batch first:
+
+```powershell
+& 'C:\Users\ugc8\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe' scripts\extract_activity_candidates.py --state RI --max-batches 2
+& 'C:\Users\ugc8\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe' scripts\review_activity_records.py
+```
+
+Candidates with low confidence or possible duplicates are added to the review queue and are excluded from exact aggregation until accepted. Use `--accept REVIEW_ID` or `--reject REVIEW_ID` with the review script to record a decision.
+
+### Topic highlighting
+
+After a chat response returns, the browser highlights the searched topic and supported synonyms in the answer and its evidence snippets. Highlighting is applied by the browser to text nodes only; it does not modify source evidence, citations, PDF links, or exported reports.
 
 ## Optional Azure OpenAI/APIM Answer Layer
 

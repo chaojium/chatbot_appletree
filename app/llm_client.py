@@ -20,8 +20,23 @@ For "number of people reached," use explicitly stated direct reach values, inclu
 
 Write in clear human language, not like a retrieval log. Do not expose internal phrases like "state filter", "likely category", "chunks", or "retrieval". Organize the answer around the user's question. For multi-state questions, use short state headings. Include citations inline using this format: [SOURCE_FILE, page X]. Do not create Markdown links.
 
+Apply evidence-role discipline to every answer. Put only evidence that directly
+answers the requested measure, topic, state, year, and status in the main
+findings. Do not paste adjacent source text merely because it was retrieved from
+the same page. If related evidence is necessary to explain an exclusion,
+summarize it in one short clause such as planned, draft, ongoing, historical, a
+different measure, or no explicit qualifying count. Keep raw source passages in
+the Evidence panel rather than reproducing them in the answer. Omit unrelated
+background and work-plan language.
+
 If the user asks for a table, provide a concise Markdown table with short cell values. Put citations at the end of the same cell, but keep each cell to 1-2 short sentences where possible. Do not pack long narrative paragraphs into table cells. Do not create Markdown links. If extra explanation is needed, add short notes below the table. If the user asks for a narrative summary, provide 1-3 short paragraphs plus bullets only when helpful.
 """
+
+ROUTE_SYSTEM_PROMPT = """You classify APPLETREE chatbot questions for routing.
+
+Return only one JSON object. Do not answer the user's question. Choose only from
+the route names supplied in the prompt. Base the decision on the user's requested
+scope and operation, not merely on isolated keywords."""
 
 
 def llm_is_configured() -> bool:
@@ -115,6 +130,62 @@ def generate_analyst_answer(question: str, evidence: list[dict[str, Any]]) -> st
         return _generate_azure_answer(question, evidence)
 
     return _generate_openai_answer(question, evidence)
+
+
+def generate_route_decision(prompt: str) -> str:
+    """Run the configured LLM with a routing-only system prompt."""
+    if not llm_is_configured():
+        raise RuntimeError("No LLM provider is configured.")
+
+    if _azure_is_configured():
+        token = _get_azure_access_token()
+        deployment = _env("AZURE_OPENAI_MODEL", "gpt5.5-dgw-default")
+        api_version = _env("AZURE_OPENAI_API_VERSION", "2024-10-21")
+        url = _azure_chat_completions_url(deployment, api_version)
+        payload = {
+            "messages": [
+                {"role": "system", "content": ROUTE_SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+            "max_completion_tokens": int(
+                _env("AZURE_OPENAI_ROUTER_MAX_COMPLETION_TOKENS", "600")
+            ),
+            "reasoning_effort": _env("AZURE_OPENAI_REASONING_EFFORT", "low"),
+        }
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Ocp-Apim-Subscription-Key": _env("APIM_SUBSCRIPTION_KEY", ""),
+        }
+        try:
+            response_payload = _post_json(url, payload, headers)
+        except RuntimeError as exc:
+            if "reasoning_effort" not in str(exc):
+                raise
+            payload.pop("reasoning_effort", None)
+            response_payload = _post_json(url, payload, headers)
+        return _extract_chat_completion_text(response_payload)
+
+    if not os.environ.get("OPENAI_API_KEY", "").strip():
+        raise RuntimeError("OPENAI_API_KEY is not configured.")
+    payload = {
+        "model": os.environ.get("OPENAI_MODEL", "gpt-5.5"),
+        "instructions": ROUTE_SYSTEM_PROMPT,
+        "input": prompt,
+        "max_output_tokens": int(
+            os.environ.get("OPENAI_ROUTER_MAX_OUTPUT_TOKENS", "400")
+        ),
+    }
+    headers = {
+        "Authorization": f"Bearer {os.environ['OPENAI_API_KEY'].strip()}",
+        "Content-Type": "application/json",
+    }
+    response_payload = _post_json(
+        "https://api.openai.com/v1/responses",
+        payload,
+        headers,
+    )
+    return _extract_response_text(response_payload)
 
 
 def describe_page_image(image_bytes: bytes, prompt: str) -> str:

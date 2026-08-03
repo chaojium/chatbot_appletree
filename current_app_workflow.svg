@@ -51,7 +51,7 @@
   <text x="740" y="195" class="small">Main evidence store for PDF chunks</text>
   <text x="740" y="217" class="small">state, year, file, page, text, evidence type</text>
   <text x="740" y="239" class="small">Used for full scans and normal retrieval</text>
-  <text x="740" y="261" class="small">Not the old rag_only_app index</text>
+  <text x="740" y="261" class="small">Not the old rag_only_app index or analytics store</text>
 
   <rect x="1110" y="140" width="360" height="150" class="box green"/>
   <text x="1130" y="170" class="text">data/manifest.json</text>
@@ -93,7 +93,7 @@
   <text x="802" y="620" class="small">Which states have activity on topic X?</text>
   <text x="802" y="642" class="small">Which reports mention topic X?</text>
   <text x="802" y="664" class="small">Summarize AK using this template</text>
-  <text x="802" y="686" class="small">Extract WA/WI/RI annual counts</text>
+  <text x="802" y="686" class="small">Rank completed metrics across states</text>
 
   <path d="M695 415 C725 400, 735 395, 760 395" class="arrow"/>
   <path d="M695 460 C725 515, 735 605, 760 625" class="arrow"/>
@@ -103,8 +103,8 @@
   <rect x="50" y="600" width="645" height="190" class="box gray"/>
   <text x="75" y="634" class="text">How the content path changes by question scope</text>
   <text x="95" y="674" class="small">Broad scope: all states or all reports -> scan all indexed chunks/files.</text>
-  <text x="95" y="708" class="small">Narrow scope: named state/files -> retrieve relevant chunks from that subset.</text>
-  <text x="95" y="742" class="small">Structured prompt: apply the requested report/table format during synthesis.</text>
+  <text x="95" y="708" class="small">Bounded scope (e.g., four states): clarify unless all states are named/selected.</text>
+  <text x="95" y="742" class="small">Metrics: provisional LLM result first, then reviewed records become authoritative.</text>
   <text x="95" y="776" class="small">Large result set: summarize in batches, then merge.</text>
 
   <rect x="760" y="775" width="330" height="185" class="box orange"/>
@@ -118,9 +118,9 @@
   <rect x="1140" y="535" width="330" height="185" class="box orange"/>
   <text x="1162" y="567" class="text">LLM validation and synthesis</text>
   <text x="1162" y="594" class="small">Confirms whether evidence truly supports topic</text>
-  <text x="1162" y="616" class="small">Rejects weak, generic, or planned-only matches</text>
-  <text x="1162" y="638" class="small">Summarizes confirmed evidence</text>
-  <text x="1162" y="660" class="small">Adds no-evidence reasons where applicable</text>
+  <text x="1162" y="616" class="small">Audits table cells against the exact source measure label</text>
+  <text x="1162" y="638" class="small">Returns provisional metric findings before human review</text>
+  <text x="1162" y="660" class="small">Exact identity/deduplication/absence still require reviewed records</text>
   <text x="1162" y="682" class="small">Uses local fallback if remote LLM fails</text>
 
   <path d="M1090 625 L1140 625" class="arrow"/>
@@ -136,13 +136,13 @@
 
   <rect x="430" y="960" width="360" height="105" class="box blue"/>
   <text x="452" y="992" class="text">Evidence answer</text>
-  <text x="452" y="1018" class="small">State summaries, report lists, structured tables</text>
-  <text x="452" y="1040" class="small">Cites uploaded/indexed PDF files and pages</text>
+  <text x="452" y="1018" class="small">Summaries, report lists, labeled metrics, structured tables</text>
+  <text x="452" y="1040" class="small">Cites PDF pages; exact analytics show run/coverage status</text>
 
   <rect x="840" y="960" width="300" height="105" class="box green"/>
   <text x="862" y="992" class="text">Evidence used panel</text>
   <text x="862" y="1018" class="small">PDF source, page, and snippet</text>
-  <text x="862" y="1040" class="small">No user-facing manifest-only citations</text>
+  <text x="862" y="1040" class="small">Highlights topic terms without altering citations</text>
 
   <rect x="1190" y="960" width="280" height="105" class="box blue"/>
   <text x="1212" y="992" class="text">Export Word Report</text>

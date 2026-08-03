@@ -11,7 +11,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.config import INDEX_PATH, MANIFEST_PATH, PDF_DIR, UPLOAD_PDF_DIR
+from app.config import ACTIVITY_DB_PATH, INDEX_PATH, MANIFEST_PATH, PDF_DIR, UPLOAD_PDF_DIR
+from app.activity_store import get_latest_run
 from app.llm_client import get_config_status
 from app.pdf_ingest import append_pdf_to_index
 from app.rag_core import AprIndex, CHAT_RETRIEVAL_LIMIT, build_answer
@@ -24,7 +25,7 @@ PORT = 8765
 
 
 class ApiHandler(SimpleHTTPRequestHandler):
-    index = AprIndex(INDEX_PATH)
+    index: AprIndex
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(STATIC_DIR), **kwargs)
@@ -180,6 +181,7 @@ class ApiHandler(SimpleHTTPRequestHandler):
         manifest = {}
         if MANIFEST_PATH.exists():
             manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        activity_run = get_latest_run() if ACTIVITY_DB_PATH.exists() else None
         return {
             "indexed": INDEX_PATH.exists(),
             "index_path": str(INDEX_PATH),
@@ -189,6 +191,7 @@ class ApiHandler(SimpleHTTPRequestHandler):
             "vector_embedding_provider": self.index.vector_embedding_provider,
             "vector_embedding_model": self.index.vector_embedding_model,
             "available_years": self.index.available_years,
+            "structured_analytics": activity_run,
             "llm": get_config_status(),
         }
 

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 import json
 import math
+import os
 import re
 from pathlib import Path
 from typing import Iterable
 
 from app.llm_client import generate_analyst_answer, llm_is_configured
+from app.query_router import resolve_ambiguous_route
 from app.vector_store import VectorSearchIndex
 
 
@@ -26,6 +29,10 @@ CROSS_STATE_SUMMARY_BATCH_SIZE = 8
 CROSS_STATE_SUMMARY_EVIDENCE_PER_STATE = 3
 CROSS_STATE_VALIDATION_EVIDENCE_PER_STATE = 3
 CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE = 8
+CROSS_STATE_VECTOR_CANDIDATES_PER_STATE = 3
+CROSS_STATE_VECTOR_SCORE_WEIGHT = 4.0
+CROSS_STATE_METRIC_BATCH_SIZE = 12
+CROSS_STATE_METRIC_EVIDENCE_PER_STATE = 3
 DYNAMIC_TOPIC_PROFILE_CACHE: dict[str, "DynamicTopicProfile"] = {}
 
 STATE_PATTERN = re.compile(r"\b([A-Z]{2})\b")
@@ -71,6 +78,7 @@ CATALOG_CONTENT_EXCLUSIONS = [
     re.compile(r"\b(?:success story|success stories)\b", re.IGNORECASE),
     re.compile(r"\b(?:activity|activities|summarize|summary|compare|extract|report for)\b", re.IGNORECASE),
 ]
+GENERIC_CONTENT_SUMMARY_PATTERN = CATALOG_CONTENT_EXCLUSIONS[-1]
 STATE_NAME_TO_CODE = {
     "Alaska": "AK",
     "Arizona": "AZ",
@@ -105,6 +113,79 @@ STATE_NAME_TO_CODE = {
     "Wisconsin": "WI",
 }
 CODE_TO_STATE_NAME = {code: name for name, code in STATE_NAME_TO_CODE.items()}
+
+
+def format_state_label(state: str) -> str:
+    """Return a user-facing full state name while preserving its short code."""
+    name = CODE_TO_STATE_NAME.get(state, state)
+    return f"{name} ({state})" if name != state else state
+
+
+def expand_state_markdown_headings(text: str, states: Iterable[str]) -> str:
+    """Normalize code-only LLM headings without changing citations or API codes."""
+    expanded = text
+    for state in states:
+        label = format_state_label(state)
+        expanded = re.sub(
+            rf"(?m)^(#{{1,6}}\s+){re.escape(state)}(?=\s*(?:$|[:\-–—]))",
+            rf"\g<1>{label}",
+            expanded,
+        )
+    return expanded
+
+
+STATE_COUNT_WORDS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+}
+
+
+def requested_bounded_state_count(question: str) -> int | None:
+    """Extract an explicitly bounded comparison scope, not global 'all states'."""
+    lower = re.sub(r"\s+", " ", question.lower()).strip()
+    if re.search(r"\bboth\s+states\b", lower):
+        return 2
+    match = re.search(
+        r"\b(?:across|among|between|for|in)\s+"
+        r"(?:(?:all|the|these|those|selected)\s+)?"
+        r"(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+)"
+        r"\s+states\b",
+        lower,
+    )
+    if not match:
+        match = re.search(
+            r"\b(?:all|the|these|those|selected)\s+"
+            r"(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+)"
+            r"\s+states\b",
+            lower,
+        )
+    if not match:
+        return None
+    value = match.group(1)
+    return int(value) if value.isdigit() else STATE_COUNT_WORDS[value]
+
+
+def has_unresolved_state_reference(question: str) -> bool:
+    """Identify anaphoric state scopes that require selected or prior context."""
+    return bool(
+        re.search(
+            r"\b(?:these|those|selected|above|aforementioned)\s+states\b",
+            question,
+            re.IGNORECASE,
+        )
+    )
+
+
 CATEGORY_TERMS = {
     "HEAT": ["heat", "health education"],
     "TA": ["technical assistance", "technical assist", "tas"],
@@ -242,6 +323,16 @@ def query_tokens_for_search(query: str) -> list[str]:
     return tokens
 
 
+def question_mentions_category(lower_question: str, category: str, terms: list[str]) -> bool:
+    for term in terms:
+        if len(term) <= 3:
+            if re.search(rf"\b{re.escape(term)}\b", lower_question):
+                return True
+        elif term in lower_question:
+            return True
+    return False
+
+
 def compact_text(text: str, limit: int = 480) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     if len(text) <= limit:
@@ -276,6 +367,53 @@ def infer_state_from_name(name: str) -> str:
 
 def detect_years(text: str) -> list[str]:
     return unique_preserve_order(YEAR_PATTERN.findall(text))
+
+
+def infer_report_years(source_file: str, documents: Iterable[dict]) -> list[str]:
+    """Infer report inventory year from filename, title, or reporting-period end."""
+    filename_years = detect_years(source_file)
+    if filename_years:
+        return filename_years
+
+    leading_documents = sorted(
+        (
+            doc
+            for doc in documents
+            if doc.get("source_file") == source_file
+            and int(doc.get("page", 0) or 0) <= 3
+        ),
+        key=lambda doc: (int(doc.get("page", 0) or 0), int(doc.get("chunk", 0) or 0)),
+    )
+    text = clean_page_text(
+        " ".join(str(doc.get("text", "")) for doc in leading_documents)
+    )
+    if not text:
+        return []
+
+    title_match = re.search(
+        r"\bannual\s+performance\s+report(?:\s*\(apr\))?"
+        r".{0,100}?\b(20\d{2})\b",
+        text,
+        re.IGNORECASE,
+    )
+    if title_match:
+        return [title_match.group(1)]
+
+    period_match = re.search(
+        r"\breporting\s+period\b.{0,220}?"
+        r"\b(?:to|through)\b.{0,90}?\b(20\d{2})\b",
+        text,
+        re.IGNORECASE,
+    )
+    if period_match:
+        return [period_match.group(1)]
+
+    fiscal_match = re.search(
+        r"\b(?:fiscal\s+year|fy)\s*(20\d{2})\b",
+        text,
+        re.IGNORECASE,
+    )
+    return [fiscal_match.group(1)] if fiscal_match else []
 
 
 def detect_states(question: str, known_states: Iterable[str]) -> list[str]:
@@ -415,11 +553,22 @@ def classify_query_intent(question: str, requested_states: list[str]) -> QueryIn
             wants_full_names=wants_full_names,
         )
 
+    # Mixed quantitative/narrative questions need the document context as well
+    # as the reported metric. Exact metric-only questions remain deterministic.
+    if requested_states and is_explanatory_metric_question(question):
+        return QueryIntent(route="rag", requested_years=requested_years)
+
+    if is_structured_analytics_question(question):
+        return QueryIntent(route="structured_analytics", requested_years=requested_years)
+
     if requested_states and is_document_analysis_task_question(question):
         return QueryIntent(route="rag", requested_years=requested_years)
 
     if has_content_topic and requested_states:
         return QueryIntent(route="rag", requested_years=requested_years)
+
+    if is_cross_state_content_metric_question(question, requested_states):
+        return QueryIntent(route="cross_state_metric", requested_years=requested_years)
 
     if has_metadata_metric_intent and has_object:
         return QueryIntent(
@@ -466,6 +615,115 @@ def is_cross_state_scan_question(question: str, requested_states: list[str]) -> 
     if is_catalog_question(question):
         return False
     return is_state_topic_question(question)
+
+
+def is_cross_state_content_metric_question(question: str, requested_states: list[str]) -> bool:
+    """Return true for ranked, state-level APR metrics absent from the manifest."""
+    if requested_states:
+        return False
+    lower = question.lower()
+    asks_for_ranking = bool(
+        re.search(
+            r"\b(?:largest|biggest|maximum|max|most|highest|greatest|"
+            r"smallest|minimum|min|least|lowest|fewest)\b",
+            lower,
+        )
+    )
+    asks_about_state = bool(re.search(r"\bstates?\b", lower))
+    mentions_program_metric = any(
+        question_mentions_category(lower, category, terms)
+        for category, terms in CATEGORY_TERMS.items()
+    )
+    return asks_for_ranking and asks_about_state and mentions_program_metric
+
+
+def is_structured_analytics_question(question: str) -> bool:
+    """Identify APR-content questions that require deterministic aggregation."""
+    lower = re.sub(r"[-‐‑–—]+", " ", question.lower())
+    aggregation_intent = bool(
+        re.search(
+            r"\b(?:how many|counts?|totals?|exactly|only|distinct|compare|comparison|"
+            r"highest|lowest|most|fewest|groups?|rank|ranking)\b",
+            lower,
+        )
+    )
+    absence_claim = bool(
+        re.search(
+            r"\b(?:states?|jurisdictions?)\b.{0,100}\b(?:no|none|without|zero)\b|"
+            r"\b(?:no|none|without|zero)\b.{0,100}\b(?:states?|jurisdictions?)\b",
+            lower,
+        )
+    )
+    activity_or_metric = bool(
+        re.search(r"\bactivit(?:y|ies)\b", lower)
+        or any(question_mentions_category(lower, category, terms) for category, terms in CATEGORY_TERMS.items())
+        or any(pattern.search(question) for pattern in CATALOG_CONTENT_EXCLUSIONS)
+    )
+    inventory_only = is_inventory_only_report_count_question(question) and not has_report_content_condition(question)
+    # Positive listings such as "list all states with vapor intrusion activity"
+    # are evidence discovery, not exact aggregation. They stay on the exhaustive
+    # cross-state scan route and must be labeled as evidence-based discovery.
+    return (aggregation_intent or absence_claim) and activity_or_metric and not inventory_only
+
+
+def is_explanatory_metric_question(question: str) -> bool:
+    """Return true when a metric question also asks for its cause or driver."""
+    lower = re.sub(r"\s+", " ", re.sub(r"[-‐‑–—]+", " ", question)).strip().lower()
+    return bool(
+        re.search(
+            r"\b(?:what\s+drove|why|drivers?|reasons?|factors?|"
+            r"contributed\s+to|led\s+to|responsible\s+for)\b",
+            lower,
+        )
+    )
+
+
+def needs_strict_metric_table_validation(question: str) -> bool:
+    """Require a second evidence audit for dense annual or multi-column tables."""
+    lower = re.sub(r"[-‐‑–—]+", " ", question.lower())
+    return bool(
+        re.search(r"\b(?:markdown\s+)?table\b", lower)
+        or re.search(
+            r"\b(?:annual|year by year|by year|per year|each uploaded year|"
+            r"each available year)\b",
+            lower,
+        )
+    )
+
+
+def ensure_visible_metric_review_flags(answer: str) -> str:
+    """Make LLM-described metric conflicts visible in their Markdown table cells."""
+    conflict_pattern = re.compile(
+        r"\b(?:conflict(?:ing)?|inconsisten(?:t|cy)|human review|review required|"
+        r"reported both|ambiguous)\b",
+        re.IGNORECASE,
+    )
+    lines = answer.splitlines()
+    marked_any_cell = False
+    for index, line in enumerate(lines):
+        if not line.strip().startswith("|") or re.match(r"^\s*\|?\s*:?-{3,}", line):
+            continue
+        cells = line.strip().strip("|").split("|")
+        changed = False
+        for cell_index, cell in enumerate(cells):
+            if not conflict_pattern.search(cell):
+                continue
+            if "⚠" not in cell:
+                cells[cell_index] = f" ⚠ REVIEW REQUIRED: {cell.strip()} "
+                changed = True
+            marked_any_cell = True
+        if changed:
+            lines[index] = "|" + "|".join(cells) + "|"
+
+    revised = "\n".join(lines)
+    if conflict_pattern.search(answer) and not marked_any_cell and "⚠" not in answer:
+        revised += (
+            "\n\n## ⚠ Human review required\n"
+            "The provisional analysis identified conflicting or ambiguous metric evidence, "
+            "but could not reliably associate the conflict with one table cell. Review the "
+            "cited evidence before using the affected value."
+        )
+    return revised
 
 
 def is_state_topic_question(question: str) -> bool:
@@ -532,6 +790,10 @@ def is_document_topic_listing_question(question: str) -> bool:
 
 def has_report_content_condition(question: str) -> bool:
     lower = question.lower()
+    is_explicit_report_count = bool(
+        re.search(r"\bhow many\b|\b(?:number|count|total)\s+of\b", lower)
+        and re.search(r"\b(?:aprs?|annual performance reports?|reports?|documents?|files?|pdfs?)\b", lower)
+    )
     if re.search(
         r"\b(?:mention|mentions|mentioned|mentioning|include|includes|included|including|contain|contains|contained|containing|discuss|discusses|discussed|discussing|about|related to|with)\b",
         lower,
@@ -558,7 +820,15 @@ def has_report_content_condition(question: str) -> bool:
         }
         if topic_tokens and not all(token in inventory_only_terms for token in topic_tokens):
             return True
-    return bool(matches_any(CATALOG_CONTENT_EXCLUSIONS, question))
+    for pattern in CATALOG_CONTENT_EXCLUSIONS:
+        # "summary" normally signals a content request, but a request to summarize
+        # report counts is still an inventory question. Other content signals (for
+        # example, "reports mentioning vapor intrusion") continue to take priority.
+        if pattern is GENERIC_CONTENT_SUMMARY_PATTERN and is_explicit_report_count:
+            continue
+        if pattern.search(question):
+            return True
+    return False
 
 
 def is_inventory_only_report_count_question(question: str) -> bool:
@@ -898,6 +1168,7 @@ def filter_topic_candidates_locally(
             result
             for result in state_results
             if result_supports_topic_activity(topic_label, result.text)
+            or "vector" in (result.retrieval_methods or [])
         ]
         if supported_results:
             filtered[state] = supported_results[:max_per_state]
@@ -1142,12 +1413,12 @@ def extracted_text_is_unreadable(text: str) -> bool:
 
 def topic_matching_method(terms: list[str], dynamic_profile: DynamicTopicProfile | None = None) -> str:
     if dynamic_profile and dynamic_profile.source == "llm":
-        return "dynamic LLM topic profile plus exhaustive keyword/profile scan"
+        return "dynamic LLM topic profile, exhaustive keyword/profile scan, and per-state vector retrieval"
     if dynamic_profile:
-        return "fallback topic terms plus exhaustive keyword/profile scan"
+        return "fallback topic terms, exhaustive keyword/profile scan, and per-state vector retrieval"
     if active_topic_profiles(terms):
-        return "topic profile plus exact keyword scan"
-    return "exact keyword scan"
+        return "topic profile, exact keyword scan, and per-state vector retrieval"
+    return "exact keyword scan plus per-state vector retrieval"
 
 
 def display_topic_label(topic_label: str, dynamic_profile: DynamicTopicProfile | None = None) -> str:
@@ -1231,6 +1502,7 @@ class SearchResult:
     score: float
     categories: list[str]
     evidence_type: str = "pdf_text"
+    retrieval_methods: list[str] | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -1241,6 +1513,7 @@ class SearchResult:
             "score": round(self.score, 4),
             "categories": self.categories,
             "evidence_type": self.evidence_type,
+            "retrieval_methods": self.retrieval_methods or [],
         }
 
 
@@ -1323,7 +1596,7 @@ class AprIndex:
             if source_file not in self.state_to_files[state]:
                 self.state_to_files[state].append(source_file)
         self.file_to_years = {
-            source_file: detect_years(source_file)
+            source_file: infer_report_years(source_file, self.docs)
             for source_file in self.source_files
         }
         self.year_to_files = {}
@@ -1409,10 +1682,18 @@ class AprIndex:
         return [self._doc_to_result(self.docs[doc_index], score=score) for doc_index, score in ranked[:limit]]
 
     def find_page(self, source_file: str, page: int) -> SearchResult | None:
-        for doc in self.docs:
-            if doc.get("source_file") == source_file and int(doc.get("page", 0)) == page:
-                return self._doc_to_result(doc, score=0.0)
-        return None
+        matches = [
+            doc
+            for doc in self.docs
+            if doc.get("source_file") == source_file
+            and int(doc.get("page", 0)) == page
+        ]
+        if not matches:
+            return None
+        # A PDF page may be split into several indexed chunks. Prefer the
+        # longest informative chunk instead of a header-only first chunk.
+        best = max(matches, key=lambda doc: len(clean_page_text(doc.get("text", ""))))
+        return self._doc_to_result(best, score=0.0)
 
     def scan_topic(
         self,
@@ -1420,6 +1701,7 @@ class AprIndex:
         states: list[str] | None = None,
         max_per_state: int = 2,
         dynamic_profile: DynamicTopicProfile | None = None,
+        vector_query: str | None = None,
     ) -> dict[str, list[SearchResult]]:
         terms = topic_terms(topic)
         if dynamic_profile:
@@ -1428,9 +1710,27 @@ class AprIndex:
             return {}
 
         state_filter = set(states or [])
-        grouped_candidates: dict[str, list[SearchResult]] = {}
-        seen_pages: set[tuple[str, str, int]] = set()
-        for doc in self.docs:
+        vector_scores: dict[int, float] = {}
+        if vector_query and vector_query.strip():
+            # IndexFlatIP ranks the same query against the full corpus exactly.
+            # Rank once (and embed the query once), then retain each state's best
+            # semantic candidates instead of issuing one embedding request/state.
+            per_state_vector_counts: Counter[str] = Counter()
+            per_state_limit = min(max_per_state, CROSS_STATE_VECTOR_CANDIDATES_PER_STATE)
+            for doc_index, score in self.vector_index.search(
+                vector_query,
+                limit=len(self.docs),
+            ):
+                state = self.docs[doc_index].get("state", "UNK")
+                if state_filter and state not in state_filter:
+                    continue
+                if score <= 0 or per_state_vector_counts[state] >= per_state_limit:
+                    continue
+                vector_scores[doc_index] = score
+                per_state_vector_counts[state] += 1
+
+        page_candidates: dict[tuple[str, str, int], SearchResult] = {}
+        for doc_index, doc in enumerate(self.docs):
             state = doc.get("state", "UNK")
             if state_filter and state not in state_filter:
                 continue
@@ -1441,17 +1741,31 @@ class AprIndex:
                 if dynamic_profile
                 else False
             )
-            if not topic_match and not dynamic_match:
+            vector_score = vector_scores.get(doc_index, 0.0)
+            if not topic_match and not dynamic_match and vector_score <= 0:
                 continue
 
             source_file = doc.get("source_file", "")
             page = int(doc.get("page", 0))
             key = (state, source_file, page)
-            if key in seen_pages:
-                continue
-            seen_pages.add(key)
-            score = topic_candidate_score(text, terms, dynamic_profile)
-            grouped_candidates.setdefault(state, []).append(self._doc_to_result(doc, score=score))
+            retrieval_methods = []
+            if topic_match or dynamic_match:
+                retrieval_methods.append("keyword_profile")
+            if vector_score > 0:
+                retrieval_methods.append("vector")
+            score = (
+                topic_candidate_score(text, terms, dynamic_profile)
+                + CROSS_STATE_VECTOR_SCORE_WEIGHT * vector_score
+            )
+            candidate = self._doc_to_result(doc, score=score)
+            candidate.retrieval_methods = retrieval_methods
+            existing = page_candidates.get(key)
+            if existing is None or candidate.score > existing.score:
+                page_candidates[key] = candidate
+
+        grouped_candidates: dict[str, list[SearchResult]] = {}
+        for candidate in page_candidates.values():
+            grouped_candidates.setdefault(candidate.state, []).append(candidate)
 
         grouped: dict[str, list[SearchResult]] = {}
         for state, results in grouped_candidates.items():
@@ -1499,19 +1813,138 @@ class AprIndex:
 
 def build_answer(question: str, index: AprIndex, states: list[str] | None = None) -> dict:
     requested_states = states or detect_states(question, index.states)
+    clarification = build_state_scope_clarification_answer(
+        question,
+        index,
+        requested_states,
+    )
+    if clarification:
+        return clarification
     intent = classify_query_intent(question, requested_states)
+    route_decision = resolve_ambiguous_route(
+        question,
+        requested_states,
+        intent.route,
+    )
+    intent = replace(intent, route=route_decision.route)
+    if intent.route == "structured_analytics":
+        return build_provisional_structured_analytics_answer(
+            question,
+            index,
+            requested_states,
+        )
     if intent.route == "state_year_coverage":
         return build_state_year_coverage_answer(index, intent)
     if intent.route == "catalog":
         return build_catalog_answer(question, index, intent)
     if intent.route == "cross_state_summary":
         return build_cross_state_summary_answer(question, index)
+    if intent.route == "cross_state_metric":
+        return build_cross_state_metric_answer(question, index)
     if intent.route == "topic_document_listing":
         return build_topic_document_listing_answer(question, index)
-    if is_cross_state_scan_question(question, requested_states):
+    if route_decision.source == "rule" and is_cross_state_scan_question(
+        question,
+        requested_states,
+    ):
         return build_cross_state_summary_answer(question, index)
 
-    results = index.search(question, requested_states, limit=CHAT_RETRIEVAL_LIMIT)
+    return build_rag_answer(question, index, requested_states)
+
+
+def build_state_scope_clarification_answer(
+    question: str,
+    index: AprIndex,
+    requested_states: list[str],
+) -> dict | None:
+    """Stop bounded/anaphoric comparisons until their state scope is resolved."""
+    expected_count = requested_bounded_state_count(question)
+    unresolved_reference = has_unresolved_state_reference(question)
+    if expected_count is None and not unresolved_reference:
+        return None
+    if expected_count is not None and len(requested_states) == expected_count:
+        return None
+    if expected_count is None and requested_states:
+        return None
+
+    provided_labels = [format_state_label(state) for state in requested_states]
+    if expected_count is not None and requested_states:
+        lines = [
+            f"I need exactly {expected_count} states before running this comparison.",
+            (
+                f"I identified {len(requested_states)}: {', '.join(provided_labels)}. "
+                f"Please {'add' if len(requested_states) < expected_count else 'remove'} "
+                f"{abs(expected_count - len(requested_states))} state"
+                f"{'s' if abs(expected_count - len(requested_states)) != 1 else ''}."
+            ),
+        ]
+    else:
+        scope_label = f"the {expected_count} states" if expected_count is not None else "which states"
+        lines = [
+            f"I need clarification about {scope_label} before searching the APRs.",
+            "Name the states in the question or select them in the state filters.",
+        ]
+
+    suggested_states: list[str] = []
+    if expected_count is not None:
+        multi_year_states = []
+        for state in index.states:
+            years = {
+                year
+                for source_file in index.state_to_files.get(state, [])
+                for year in index.file_to_years.get(source_file, [])
+            }
+            if len(years) >= 2:
+                multi_year_states.append(state)
+        if len(multi_year_states) == expected_count:
+            suggested_states = multi_year_states
+            labels = ", ".join(format_state_label(state) for state in suggested_states)
+            lines.extend(
+                [
+                    "",
+                    f"Do you mean the {expected_count} states with multiple uploaded APR years: {labels}?",
+                    "Please confirm those states or provide a different set.",
+                ]
+            )
+
+    return {
+        "answer": "\n".join(lines),
+        "states": requested_states,
+        "citations": [],
+        "results": [],
+        "answer_mode": "clarification_required",
+        "clarification": {
+            "type": "state_scope",
+            "original_question": question,
+            "expected_count": expected_count,
+            "provided_states": requested_states,
+            "suggested_states": suggested_states,
+        },
+    }
+
+
+def build_rag_answer(
+    question: str,
+    index: AprIndex,
+    requested_states: list[str],
+    *,
+    provisional_metric: bool = False,
+) -> dict:
+    if provisional_metric and requested_states:
+        # Give every requested state a bounded evidence allowance so one large
+        # report cannot crowd the other states out of a comparison.
+        per_state_limit = max(8, math.ceil(CHAT_EVIDENCE_LIMIT / len(requested_states)))
+        results = []
+        seen = set()
+        for state in requested_states:
+            for result in index.search(question, [state], limit=per_state_limit):
+                key = (result.source_file, result.page, result.text)
+                if key in seen:
+                    continue
+                seen.add(key)
+                results.append(result)
+    else:
+        results = index.search(question, requested_states, limit=CHAT_RETRIEVAL_LIMIT)
     if not results:
         return {
             "answer": "not found",
@@ -1521,7 +1954,12 @@ def build_answer(question: str, index: AprIndex, states: list[str] | None = None
             "answer_mode": "not_found",
         }
 
-    selected_results = results[:CHAT_EVIDENCE_LIMIT]
+    evidence_limit = (
+        min(36, max(CHAT_EVIDENCE_LIMIT, len(requested_states) * 8))
+        if provisional_metric and requested_states
+        else CHAT_EVIDENCE_LIMIT
+    )
+    selected_results = results[:evidence_limit]
     if should_use_single_state_apr_report_template(question, requested_states):
         selected_results = expand_single_state_report_evidence(index, requested_states[0], selected_results)
     reach_facts = []
@@ -1611,8 +2049,59 @@ def build_answer(question: str, index: AprIndex, states: list[str] | None = None
     try:
         if llm_is_configured():
             llm_question = apply_single_state_apr_report_template(question, requested_states)
+            if provisional_metric:
+                llm_question += """
+
+Treat this as a provisional metric analysis pending human review. Validate every
+reported number against the supplied APR evidence before using it. Keep different
+measure labels, activity types, statuses, and reporting years separate. Do not
+combine related measures, infer missing totals, or count planned, draft, ongoing,
+or historical work as completed. For comparisons or year-by-year requests, show
+the evidence-supported value for each requested state/year and explicitly mark
+missing or ambiguous cells as not found. A number qualifies only when the source
+explicitly attaches it to the requested measure in the same sentence, clause, or
+table row. Never substitute a nearby differently named measure merely because it
+appears on the same page or near words such as completed, response, request, or
+target. If sources provide conflicting or ambiguous counts for one cell, the cell
+must begin `⚠ REVIEW REQUIRED:` and show each conflicting value with its exact
+source-facing label and citation. Also add a short `Review flags` section below
+the table. Never claim a cell was flagged unless the marker is visible inside
+that cell. Include the exact source-facing measure label and page citation for
+every reported value."""
             answer = generate_analyst_answer(llm_question, evidence)
-            answer_mode = "llm"
+            answer_mode = "llm_provisional_metric" if provisional_metric else "llm"
+            if provisional_metric and needs_strict_metric_table_validation(question):
+                validation_question = f"""Audit and correct the provisional answer below using only the supplied APR evidence.
+
+Original user question:
+{question}
+
+Provisional answer:
+{answer}
+
+Return only the corrected final answer in the format requested by the user.
+Validate every numeric table cell independently. A value is valid only if the
+source explicitly associates that number with the requested measure in the same
+sentence, clause, or table row and with the correct state, reporting year, and
+completion status. A nearby differently named measure is not a synonym and must
+not be substituted. Preserve distinct activity types and measure labels. Replace
+an unsupported value with `not found`; do not infer it. If two supported source
+statements give conflicting or ambiguously scoped counts for one requested cell,
+do not silently choose one. Begin that exact table cell with
+`⚠ REVIEW REQUIRED:`, show both values with their source-facing labels and page
+citations, and add a `Review flags` section below the table. Never state that a
+cell is flagged unless this marker appears visibly inside the cell."""
+                try:
+                    answer = generate_analyst_answer(validation_question, evidence)
+                    answer = ensure_visible_metric_review_flags(answer)
+                    answer_mode = "llm_provisional_metric_validated"
+                except Exception as validation_exc:
+                    answer += (
+                        "\n\nValidation note: the additional cell-level metric audit "
+                        f"failed, so this provisional table still requires review: {validation_exc}"
+                    )
+            elif provisional_metric:
+                answer = ensure_visible_metric_review_flags(answer)
         else:
             answer = build_local_answer(results)
     except Exception as exc:
@@ -1620,7 +2109,7 @@ def build_answer(question: str, index: AprIndex, states: list[str] | None = None
             build_local_answer(results)
             + f"\n\nNote: I used the local fallback answer because the LLM call failed: {exc}"
         )
-        answer_mode = "local_fallback"
+        answer_mode = "local_fallback_provisional_metric" if provisional_metric else "local_fallback"
 
     citations = add_answer_citations(answer, citations, index)
     return {
@@ -1846,6 +2335,28 @@ def build_catalog_answer(question: str, index: AprIndex, intent: QueryIntent | N
     wants_files = intent.wants_files
     wants_full_names = intent.wants_full_names
     wants_states = intent.wants_states
+    is_explicit_report_count = bool(
+        re.search(r"\bhow many\b|\b(?:number|count|total)\s+of\b", question, re.IGNORECASE)
+        and re.search(
+            r"\b(?:aprs?|annual performance reports?|reports?|documents?|files?|pdfs?)\b",
+            question,
+            re.IGNORECASE,
+        )
+    )
+    if is_explicit_report_count:
+        # A count request should return the totals, not expand into a file listing
+        # merely because it begins with a conversational verb such as "give".
+        wants_files = False
+    asks_for_available_year_breakdown = bool(
+        re.search(
+            r"\b(?:each|every|all|available)\s+(?:fiscal\s+)?years?\b|"
+            r"\b(?:by|per)\s+(?:fiscal\s+)?year\b",
+            question,
+            re.IGNORECASE,
+        )
+    )
+    if asks_for_available_year_breakdown and not requested_years:
+        requested_years = list(available_years)
     metadata_metric_answer = build_metadata_metric_answer(question, index)
     if metadata_metric_answer:
         return metadata_metric_answer
@@ -2285,7 +2796,7 @@ def build_state_year_coverage_answer(index: AprIndex, intent: QueryIntent) -> di
         lines.append("| State | Indexed years | Indexed report files |")
         lines.append("|---|---|---|")
         for state, years, files in coverage:
-            state_label = f"{state} ({CODE_TO_STATE_NAME.get(state, state)})" if intent.wants_full_names else state
+            state_label = format_state_label(state) if intent.wants_full_names else state
             lines.append(f"| {state_label} | {', '.join(years)} | {format_indexed_file_references(files)} |")
 
     if single_year_states:
@@ -2295,7 +2806,7 @@ def build_state_year_coverage_answer(index: AprIndex, intent: QueryIntent) -> di
         lines.append("| State | Indexed year | Indexed report file |")
         lines.append("|---|---|---|")
         for state, year, files in single_year_states:
-            state_label = f"{state} ({CODE_TO_STATE_NAME.get(state, state)})" if intent.wants_full_names else state
+            state_label = format_state_label(state) if intent.wants_full_names else state
             lines.append(f"| {state_label} | {year} | {format_indexed_file_references(files)} |")
     if no_year_states:
         lines.append("")
@@ -2304,7 +2815,7 @@ def build_state_year_coverage_answer(index: AprIndex, intent: QueryIntent) -> di
         lines.append("| State | Indexed report file |")
         lines.append("|---|---|")
         for state, files in no_year_states:
-            state_label = f"{state} ({CODE_TO_STATE_NAME.get(state, state)})" if intent.wants_full_names else state
+            state_label = format_state_label(state) if intent.wants_full_names else state
             lines.append(f"| {state_label} | {format_indexed_file_references(files)} |")
 
     cited_files = [
@@ -2338,8 +2849,23 @@ def validate_topic_candidates_with_llm(
     grouped: dict[str, list[SearchResult]],
     dynamic_profile: DynamicTopicProfile | None = None,
 ) -> tuple[dict[str, list[SearchResult]], dict[str, str], list[str]]:
-    if not grouped or not llm_is_configured():
+    if not grouped:
         return grouped, {}, []
+    if not llm_is_configured():
+        keyword_confirmed = {
+            state: [
+                result
+                for result in results
+                if not result.retrieval_methods
+                or "keyword_profile" in result.retrieval_methods
+            ]
+            for state, results in grouped.items()
+        }
+        return {
+            state: results
+            for state, results in keyword_confirmed.items()
+            if results
+        }, {}, []
 
     confirmed: dict[str, list[SearchResult]] = {}
     rejected: dict[str, str] = {}
@@ -2354,7 +2880,9 @@ def validate_topic_candidates_with_llm(
     )
     readable_topic = display_topic_label(topic_label, dynamic_profile)
 
-    for batch in batches:
+    def validate_batch(
+        batch: list[tuple[str, list[SearchResult]]],
+    ) -> tuple[list[tuple[str, list[SearchResult]]], dict[str, dict], str | None]:
         batch_states = [state for state, _ in batch]
         evidence = [
             {
@@ -2387,7 +2915,17 @@ def validate_topic_candidates_with_llm(
             raw = generate_analyst_answer(validation_question, evidence)
             validated = parse_validation_json(raw, batch_states)
         except Exception as exc:
-            notes.append(f"LLM validation failed for {', '.join(batch_states)}: {exc}")
+            return batch, {}, f"LLM validation failed for {', '.join(batch_states)}: {exc}"
+        return batch, validated, None
+
+    workers = cross_state_llm_worker_count(len(batches))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        validation_results = list(executor.map(validate_batch, batches))
+
+    for batch, validated, validation_error in validation_results:
+        batch_states = [state for state, _ in batch]
+        if validation_error:
+            notes.append(validation_error)
             for state, state_results in batch:
                 confirmed[state] = state_results
             continue
@@ -2409,6 +2947,15 @@ def validate_topic_candidates_with_llm(
                 rejected[state] = reason
 
     return confirmed, rejected, notes
+
+
+def cross_state_llm_worker_count(batch_count: int) -> int:
+    """Return a small, configurable concurrency bound for independent LLM batches."""
+    try:
+        configured = int(os.environ.get("CROSS_STATE_LLM_WORKERS", "3"))
+    except ValueError:
+        configured = 3
+    return max(1, min(batch_count, configured, 4))
 
 
 def parse_validation_json(raw: str, expected_states: list[str]) -> dict[str, dict]:
@@ -2441,8 +2988,23 @@ def validate_topic_files_with_llm(
     topic_label: str,
     file_results: dict[str, list[SearchResult]],
 ) -> tuple[dict[str, list[SearchResult]], dict[str, str], dict[str, str], list[str]]:
-    if not file_results or not llm_is_configured():
+    if not file_results:
         return file_results, {}, {}, []
+    if not llm_is_configured():
+        keyword_confirmed = {
+            source_file: [
+                result
+                for result in results
+                if not result.retrieval_methods
+                or "keyword_profile" in result.retrieval_methods
+            ]
+            for source_file, results in file_results.items()
+        }
+        return {
+            source_file: results
+            for source_file, results in keyword_confirmed.items()
+            if results
+        }, {}, {}, []
 
     confirmed: dict[str, list[SearchResult]] = {}
     confirmed_reasons: dict[str, str] = {}
@@ -2565,6 +3127,7 @@ def build_topic_document_listing_answer(question: str, index: AprIndex) -> dict:
         topic,
         max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE,
         dynamic_profile=dynamic_profile,
+        vector_query=question,
     )
     if not candidate_grouped:
         return {
@@ -2660,6 +3223,7 @@ def build_cross_state_scan_answer(question: str, index: AprIndex) -> dict:
         topic,
         max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE,
         dynamic_profile=dynamic_profile,
+        vector_query=question,
     )
     topic_label = topic or "the requested topic"
     candidate_grouped, local_rejected_states = filter_topic_candidates_locally(
@@ -2716,7 +3280,7 @@ def build_cross_state_scan_answer(question: str, index: AprIndex) -> dict:
                 )
                 citation_seen.add(key)
             cite_parts.append(f"[{result.source_file}, page {result.page}]")
-        lines.append(f"- **{state}** - {', '.join(cite_parts)}")
+        lines.append(f"- **{format_state_label(state)}** - {', '.join(cite_parts)}")
 
     if missing_states:
         lines.append("")
@@ -2733,6 +3297,602 @@ def build_cross_state_scan_answer(question: str, index: AprIndex) -> dict:
     }
 
 
+def metric_label_for_question(question: str, fallback: str) -> str:
+    lower = question.lower()
+    for category, terms in CATEGORY_TERMS.items():
+        if question_mentions_category(lower, category, terms):
+            return category
+    return fallback or "the requested metric"
+
+
+def requested_metric_name(question: str, fallback: str) -> str:
+    match = re.search(
+        r"\b(?:number|count|total)\s+of\s+(?:completed\s+)?(.+?)(?:\?|$)",
+        question,
+        re.IGNORECASE,
+    )
+    if match:
+        value = re.sub(r"\s+", " ", match.group(1)).strip(" .")
+        if value:
+            return value
+    return fallback
+
+
+def metric_evidence_score(result: SearchResult, metric_label: str) -> float:
+    """Rank likely reported metric facts ahead of broad narrative or work-plan text."""
+    lower = normalize_match_text(result.text)
+    score = result.score
+    metric_terms = CATEGORY_TERMS.get(metric_label, [metric_label])
+    metric_match = "|".join(re.escape(term) for term in metric_terms if term)
+    count_match = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+
+    # A number close to the requested metric and an explicit completion verb are the
+    # strongest signals.  This avoids dropping a quantitative result simply because a
+    # broader narrative page happened to have a higher topical-match score.
+    if metric_match and re.search(rf"\b{count_match}\b.{{0,90}}(?:{metric_match})", lower):
+        score += 24.0
+    if metric_match and re.search(rf"(?:{metric_match}).{{0,90}}\b{count_match}\b", lower):
+        score += 18.0
+    if metric_match and re.search(
+        rf"\b(?:completed|complete|conducted|finalized|released)\b.{{0,45}}\b{count_match}\b.{{0,30}}(?:{metric_match})",
+        lower,
+    ):
+        score += 28.0
+    if re.search(r"\b(?:completed|complete|conducted|finalized|released)\b", lower):
+        score += 12.0
+    if re.search(r"\b(?:planned|proposed|anticipated|projected|future|ongoing)\b", lower):
+        score -= 8.0
+    if re.search(r"\b(?:no|none|zero)\b.{0,80}\b(?:completed|finalized|released)\b", lower):
+        score += 6.0
+    return score
+
+
+def rank_metric_candidates(
+    grouped: dict[str, list[SearchResult]], metric_label: str
+) -> dict[str, list[SearchResult]]:
+    return {
+        state: sorted(
+            results,
+            key=lambda result: metric_evidence_score(result, metric_label),
+            reverse=True,
+        )
+        for state, results in grouped.items()
+    }
+
+
+def is_provisional_llm_metric_question(
+    question: str,
+    requested_states: list[str],
+) -> bool:
+    """Allow legacy LLM validation only for identifiable APR metric questions."""
+    lower = re.sub(r"[-‐‑–—]+", " ", question.lower())
+    mentions_metric = any(
+        question_mentions_category(lower, category, terms)
+        for category, terms in CATEGORY_TERMS.items()
+    )
+    return mentions_metric and bool(
+        requested_states
+        or is_cross_state_content_metric_question(question, requested_states)
+    )
+
+
+def build_provisional_structured_analytics_answer(
+    question: str,
+    index: AprIndex,
+    requested_states: list[str],
+) -> dict:
+    """Return an LLM-validated metric result before authoritative human review."""
+    if not is_provisional_llm_metric_question(question, requested_states):
+        return build_structured_analytics_unavailable_answer()
+
+    if is_cross_state_content_metric_question(question, requested_states):
+        response = build_cross_state_metric_answer(question, index)
+    else:
+        response = build_rag_answer(
+            question,
+            index,
+            requested_states,
+            provisional_metric=True,
+        )
+
+    response["answer"] = (
+        "**Provisional LLM-validated result — pending human review.**\n\n"
+        "This result uses bounded APR evidence retrieval and LLM validation. "
+        "It is shown immediately and may change after ambiguous measures, "
+        "duplicates, reporting periods, and extraction gaps are reviewed.\n\n"
+        + response["answer"]
+    )
+    response["provisional"] = True
+    response["review_required"] = True
+    response["underlying_answer_mode"] = response.get("answer_mode")
+    response["answer_mode"] = "provisional_llm_validated_metric"
+    return response
+
+
+def build_structured_analytics_unavailable_answer() -> dict:
+    """Block exact activity semantics that the provisional metric path cannot support."""
+    from app.activity_store import get_latest_run
+
+    latest_run = get_latest_run()
+    if not latest_run:
+        detail = "No structured activity extraction run exists yet."
+    else:
+        detail = (
+            f"Latest run: {latest_run['run_id']}; coverage: {latest_run['coverage_status']}; "
+            f"expected/indexed/failed files: {latest_run['expected_file_count']}/"
+            f"{latest_run['indexed_file_count']}/{latest_run['failed_file_count']}; "
+            f"unresolved pages: {latest_run['unresolved_page_count']}; "
+            f"accepted activity records: {latest_run['accepted_activity_count']}; "
+            f"open review items: {latest_run['open_review_count']}."
+        )
+    return {
+        "answer": (
+            "not yet supported reliably: this question requires accepted, deduplicated "
+            "activity records rather than provisional metric extraction. " + detail + " "
+            "LLM-validated provisional results are available for identifiable APR metrics, "
+            "but not for exact activity identity, deduplication, or complete-corpus absence claims."
+        ),
+        "states": [],
+        "citations": [],
+        "results": [],
+        "answer_mode": "structured_analytics_unavailable",
+    }
+
+
+def metric_label_matches_request(label: str, requested_metric: str) -> bool:
+    requested_tokens = [
+        token.rstrip("s")
+        for token in tokenize(requested_metric.lower())
+        if token not in STOPWORDS and token not in {"completed", "count", "total"}
+    ]
+    label_tokens = {token.rstrip("s") for token in tokenize(label.lower())}
+    if not requested_tokens:
+        return True
+    if all(token in label_tokens for token in requested_tokens):
+        return True
+    initialism = "".join(token[0] for token in requested_tokens if token)
+    return bool(initialism and re.search(rf"\b{re.escape(initialism)}s?\b", label, re.IGNORECASE))
+
+
+def contains_explicit_count(text: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+
+
+def parse_cross_state_metric_json(
+    raw: str, expected_states: list[str], requested_metric: str = ""
+) -> dict[str, dict]:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if not match:
+        return {}
+    try:
+        payload = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return {}
+    extracted: dict[str, dict] = {}
+    for item in payload.get("states", []):
+        if not isinstance(item, dict):
+            continue
+        state = str(item.get("state", "")).upper().strip()
+        if state not in expected_states:
+            continue
+        nonqualifying = []
+        for finding in item.get("nonqualifying", []):
+            if not isinstance(finding, dict):
+                continue
+            label = str(finding.get("label", "")).strip()
+            reason = str(finding.get("reason", "")).strip()
+            page = finding.get("page")
+            if isinstance(page, str) and page.isdigit():
+                page = int(page)
+            if label and reason and contains_explicit_count(f"{label} {reason}"):
+                nonqualifying.append(
+                    {
+                        "label": label,
+                        "page": page if isinstance(page, int) and page > 0 else None,
+                        "reason": reason,
+                    }
+                )
+        # Preserve separately reported sub-measures.  This keeps, for example,
+        # a letter consultation distinct from a consultation without needing a
+        # special rule for any particular program metric.
+        measures = []
+        for measure in item.get("measures", []):
+            if not isinstance(measure, dict):
+                continue
+            label = str(measure.get("label", "")).strip()
+            value = measure.get("value")
+            if isinstance(value, str):
+                value = value.replace(",", "").strip()
+                value = int(value) if re.fullmatch(r"\d+", value) else None
+            if not label or not isinstance(value, int) or value < 0:
+                continue
+            page = measure.get("page")
+            if isinstance(page, str) and page.isdigit():
+                page = int(page)
+            measures.append(
+                {
+                    "label": label,
+                    "value": value,
+                    "page": page if isinstance(page, int) and page > 0 else None,
+                    "matches_requested_metric": measure.get("matches_requested_metric") is True,
+                    "reason": str(measure.get("reason", "")).strip(),
+                }
+            )
+        selected_measures = [
+            measure
+            for measure in measures
+            if measure["matches_requested_metric"]
+            and metric_label_matches_request(measure["label"], requested_metric)
+        ]
+        if selected_measures:
+            selected = max(selected_measures, key=lambda measure: measure["value"])
+            extracted[state] = {
+                "value": selected["value"],
+                "page": selected["page"],
+                "reason": selected["reason"],
+                "measures": measures,
+                "nonqualifying": nonqualifying,
+            }
+            continue
+        value = item.get("value")
+        if isinstance(value, str):
+            value = value.replace(",", "").strip()
+            value = int(value) if re.fullmatch(r"\d+", value) else None
+        if not isinstance(value, int) or value < 0:
+            if nonqualifying:
+                extracted[state] = {
+                    "value": None,
+                    "page": None,
+                    "reason": "",
+                    "measures": [],
+                    "nonqualifying": nonqualifying,
+                }
+            continue
+        page = item.get("page")
+        if isinstance(page, str) and page.isdigit():
+            page = int(page)
+        extracted[state] = {
+            "value": value,
+            "page": page if isinstance(page, int) and page > 0 else None,
+            "reason": str(item.get("reason", "")).strip(),
+            "measures": [],
+            "nonqualifying": nonqualifying,
+        }
+        continue
+    return extracted
+
+
+def format_metric_measure_details(item: dict) -> str:
+    measures = item.get("measures", [])
+    if not measures:
+        return str(item["value"])
+    selected = [measure for measure in measures if measure["matches_requested_metric"]]
+    related = [measure for measure in measures if not measure["matches_requested_metric"]]
+    selected_text = "; ".join(f"requested {measure['label']}: {measure['value']}" for measure in selected)
+    related_text = "; ".join(f"related {measure['label']}: {measure['value']}" for measure in related)
+    return "; ".join(part for part in [selected_text, related_text] if part)
+
+
+def find_local_nonqualifying_metric_evidence(
+    grouped: dict[str, list[SearchResult]], metric_name: str
+) -> dict[str, dict]:
+    """Surface related metric evidence that cannot qualify as a completed count."""
+    status_pattern = re.compile(
+        r"\b(?:made progress|in progress|not completed|planned|proposed|draft|under review|"
+        r"internal review|ongoing|anticipated|projected)\b",
+        re.IGNORECASE,
+    )
+    findings: dict[str, dict] = {}
+    for state, results in grouped.items():
+        for result in results:
+            match = status_pattern.search(result.text)
+            if not match:
+                continue
+            window = result.text[max(0, match.start() - 120) : match.end() + 180]
+            metric_tokens = [
+                token.rstrip("s")
+                for token in tokenize(metric_name.lower())
+                if token not in STOPWORDS and token not in {"completed", "count", "total"}
+            ]
+            window_tokens = {token.rstrip("s") for token in tokenize(window.lower())}
+            if metric_tokens and not all(token in window_tokens for token in metric_tokens):
+                continue
+            metric_pattern = r"\s+".join(re.escape(token) + r"s?" for token in metric_tokens)
+            count_pattern = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+            has_metric_count = bool(
+                metric_pattern
+                and (
+                    re.search(rf"\b{count_pattern}\b.{{0,80}}\b{metric_pattern}\b", window, re.IGNORECASE)
+                    or re.search(rf"\b{metric_pattern}\b.{{0,80}}\b{count_pattern}\b", window, re.IGNORECASE)
+                )
+            )
+            if not has_metric_count:
+                continue
+            findings[state] = {
+                "label": metric_name,
+                "page": result.page,
+                "source_file": result.source_file,
+                "reason": summarize_nonqualifying_metric_status(
+                    window,
+                    metric_name,
+                ),
+            }
+            break
+    return findings
+
+
+def summarize_nonqualifying_metric_status(text: str, metric_name: str) -> str:
+    """Convert raw nonqualifying prose into a general, concise exclusion reason."""
+    lower = text.lower()
+    statuses = []
+    if re.search(r"\b(?:made progress|in progress|actively worked|ongoing|under review)\b", lower):
+        statuses.append("progress/ongoing")
+    if re.search(r"\b(?:draft|preclearance|pre-clearance)\b", lower):
+        statuses.append("draft")
+    if re.search(r"\b(?:planned|proposed|projected|anticipated|future)\b", lower):
+        statuses.append("planned/projected")
+    if re.search(r"\b(?:historical|previously|prior year|program-to-date|lifetime)\b", lower):
+        statuses.append("historical")
+    if re.search(r"\b(?:not completed|incomplete)\b", lower):
+        statuses.append("not completed")
+    status_label = "/".join(unique_preserve_order(statuses)) or "non-final"
+    return (
+        f"{status_label} evidence only; no explicit final completed "
+        f"{metric_name} count was reported."
+    )
+
+
+def build_cross_state_metric_answer(question: str, index: AprIndex) -> dict:
+    """Find and compare explicit state-reported program metrics across APRs."""
+    topic = extract_cross_state_topic(question)
+    metric_label = metric_label_for_question(question, topic)
+    metric_name = requested_metric_name(question, metric_label)
+    dynamic_profile = build_dynamic_topic_profile(question, topic)
+    candidate_grouped = index.scan_topic(
+        topic,
+        max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE,
+        dynamic_profile=dynamic_profile,
+        vector_query=question,
+    )
+    candidate_grouped, _ = filter_topic_candidates_locally(
+        metric_label,
+        candidate_grouped,
+        CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE,
+    )
+    candidate_grouped = rank_metric_candidates(candidate_grouped, metric_label)
+    if not candidate_grouped:
+        return {
+            "answer": f"not found: no candidate APR evidence for {metric_label} was found across the indexed states.",
+            "states": [],
+            "citations": [],
+            "results": [],
+            "answer_mode": "cross_state_metric",
+        }
+
+    extracted: dict[str, dict] = {}
+    notes: list[str] = []
+    state_items = list(candidate_grouped.items())
+    batches = [
+        state_items[start : start + CROSS_STATE_METRIC_BATCH_SIZE]
+        for start in range(0, len(state_items), CROSS_STATE_METRIC_BATCH_SIZE)
+    ]
+    if not llm_is_configured():
+        notes.append("LLM metric extraction was not available.")
+        batches = []
+
+    def extract_metric_batch(
+        batch: list[tuple[str, list[SearchResult]]],
+    ) -> tuple[dict[str, dict], str | None]:
+        batch_states = [state for state, _ in batch]
+        evidence = [
+            {
+                "state": result.state,
+                "source_file": result.source_file,
+                "page": result.page,
+                "evidence_type": result.evidence_type,
+                "text": clean_page_text(result.text),
+            }
+            for _, state_results in batch
+            for result in state_results[:CROSS_STATE_METRIC_EVIDENCE_PER_STATE]
+        ]
+        extraction_question = (
+            f"Validate and extract the explicit completed metric requested in this user question: {question!r}. "
+            f"The retrieval category is {metric_label}. "
+            f"States: {', '.join(batch_states)}. Return only JSON with this shape: "
+            '{"states":[{"state":"ST","measures":[{"label":"exact reported measure label","value":12,"page":3,'
+            '"matches_requested_metric":true,"reason":"short evidence-based reason"}],'
+            '"nonqualifying":[{"label":"exact related measure label","page":4,"reason":"progress only; not completed"}]}]}. '
+            "Preserve each reported measure label exactly. Treat qualified, related, or adjacent measures as distinct "
+            "(for example, a letter, draft, subtype, or a different activity); do not combine their counts. "
+            "Include each explicitly counted related measure that could otherwise be confused with the requested one, "
+            "but set matches_requested_metric=true only for the exact measure asked by the user. "
+            "Use value only when the evidence explicitly reports a completed count; "
+            "Do not add values, infer totals, use planned work, or use a number for a different metric. "
+            "Use only a count attributed to the APR's current reporting period; exclude lifetime, historical, "
+            "or program-to-date totals (for example, a count stated as completed since a prior year). "
+            "When evidence mentions the requested metric but is not a qualifying completed count, record it in "
+            "nonqualifying with a concise reason (for example, progress only, planned, draft, historical, or no count). "
+            "If a state's supplied evidence contains multiple reporting periods or multiple qualifying counts, "
+            "return the highest qualifying count and its supporting page. "
+            "Omit a state if no qualifying explicit count is present."
+        )
+        try:
+            return (
+                parse_cross_state_metric_json(
+                    generate_analyst_answer(extraction_question, evidence),
+                    batch_states,
+                    metric_name,
+                ),
+                None,
+            )
+        except Exception as exc:
+            return {}, f"LLM metric extraction failed for {', '.join(batch_states)}: {exc}"
+
+    if batches:
+        workers = cross_state_llm_worker_count(len(batches))
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            extraction_results = list(executor.map(extract_metric_batch, batches))
+        for batch_result, batch_error in extraction_results:
+            extracted.update(batch_result)
+            if batch_error:
+                notes.append(batch_error)
+
+    # Keep a transparent audit trail when the source explicitly reports work on a
+    # metric but says it is still progress/planned/draft rather than completed.
+    for state, finding in find_local_nonqualifying_metric_evidence(candidate_grouped, metric_name).items():
+        if state in extracted and isinstance(extracted[state]["value"], int):
+            continue
+        item = extracted.setdefault(
+            state,
+            {"value": None, "page": None, "reason": "", "measures": [], "nonqualifying": []},
+        )
+        if not any(existing["reason"] == finding["reason"] for existing in item["nonqualifying"]):
+            item["nonqualifying"].append(finding)
+
+    qualifying = {state: item for state, item in extracted.items() if isinstance(item["value"], int)}
+    if not qualifying:
+        return {
+            "answer": (
+                f"not found: validated APR evidence was located for {metric_label}, but no explicit completed "
+                "state-level count could be extracted."
+            ),
+            "states": [],
+            "citations": [],
+            "results": [result.to_dict() for results in candidate_grouped.values() for result in results],
+            "answer_mode": "cross_state_metric",
+        }
+
+    wants_lowest = bool(re.search(r"\b(?:smallest|minimum|min|least|lowest|fewest)\b", question, re.IGNORECASE))
+    best_value = min(item["value"] for item in qualifying.values()) if wants_lowest else max(item["value"] for item in qualifying.values())
+    winners = sorted(state for state, item in qualifying.items() if item["value"] == best_value)
+    citations = []
+    for state in winners:
+        selected = next(
+            (result for result in candidate_grouped[state] if result.page == extracted[state]["page"]),
+            candidate_grouped[state][0],
+        )
+        citations.append(
+            {
+                "state": selected.state,
+                "source_file": selected.source_file,
+                "page": selected.page,
+                "snippet": compact_text(clean_page_text(selected.text), 320),
+                "evidence_type": selected.evidence_type,
+            }
+        )
+    direction = "lowest" if wants_lowest else "highest"
+    winner_label = ", ".join(format_state_label(state) for state in winners)
+    lines = [
+        f"I searched all {index.file_count} indexed APR files.",
+        "LLM validation and explicit metric extraction were combined into bounded candidate-state batches.",
+        f"The state(s) with the {direction} reported completed {metric_name} count: "
+        f"**{winner_label}**, with **{best_value}**.",
+        "",
+        "Extracted qualifying counts:",
+    ]
+    lines.extend(
+        f"- {format_state_label(state)}: {format_metric_measure_details(item)}"
+        for state, item in sorted(qualifying.items(), key=lambda pair: (-pair[1]['value'], pair[0]))
+    )
+    excluded = [
+        f"- {format_state_label(state)}: {finding['label']} — {finding['reason']}"
+        + (f" [{finding['source_file']}, page {finding['page']}]" if finding.get("source_file") and finding.get("page") else "")
+        for state, item in sorted(extracted.items())
+        for finding in item.get("nonqualifying", [])
+    ]
+    if excluded:
+        lines.extend(["", "Related evidence not counted in the completed-metric ranking:", *excluded])
+    if notes:
+        lines.extend(["", "Validation note: " + " | ".join(notes)])
+    answer = "\n".join(lines)
+    # Include every page cited in qualifying or excluded evidence, not only the
+    # winning state's page, so all inline references render as PDF links.
+    citations = add_answer_citations(answer, citations, index)
+    return {
+        "answer": answer,
+        "states": winners,
+        "citations": citations,
+        "results": [result.to_dict() for results in candidate_grouped.values() for result in results],
+        "answer_mode": "cross_state_metric",
+    }
+
+
+def synthesize_cross_state_batch_summaries(
+    question: str,
+    topic_label: str,
+    grouped: dict[str, list[SearchResult]],
+    summarized_batches: list[
+        tuple[int, list[tuple[str, list[SearchResult]]], str]
+    ],
+    no_evidence_lines: list[str],
+) -> str | None:
+    """Reduce validated batch summaries into one question-shaped final answer."""
+    if not llm_is_configured() or not summarized_batches:
+        return None
+
+    validated_states = list(grouped)
+    validated_labels = [format_state_label(state) for state in validated_states]
+    synthesis_evidence = [
+        {
+            "state": ", ".join(state for state, _ in batch),
+            "source_file": f"Validated batch summary {batch_number}",
+            "page": "",
+            "evidence_type": "validated_summary",
+            "text": batch_answer,
+        }
+        for batch_number, batch, batch_answer in summarized_batches
+    ]
+    if no_evidence_lines:
+        synthesis_evidence.append(
+            {
+                "state": "",
+                "source_file": "Cross-state validation status",
+                "page": "",
+                "evidence_type": "validation_status",
+                "text": "\n".join(no_evidence_lines),
+            }
+        )
+
+    synthesis_question = f"""Create one final cross-state answer to the original user question:
+{question}
+
+The requested topic is {topic_label}. The states with validated supporting
+evidence are: {', '.join(validated_labels)}.
+
+Infer the most useful organization from the original question; do not expose
+internal routes, retrieval steps, validation steps, or batch numbers.
+
+- If the user asks which states, what each state did, or requests state-level
+  comparison, organize the answer by state and preserve every validated state.
+- If the user asks for types, themes, patterns, approaches, or an overall
+  summary, synthesize across states, group related evidence thematically, merge
+  synonymous labels, and use states as supporting examples rather than making
+  the answer a state-by-state inventory.
+- Preserve the source-file and page citations already present in the validated
+  summaries. Do not cite the synthetic batch-summary labels.
+- Do not invent categories, activities, states, counts, or citations. Do not
+  claim the taxonomy is exhaustive; describe it as types or themes identified
+  in the validated indexed evidence.
+- Mention states without supporting evidence only when that information directly
+  helps answer the original question.
+
+Return only the polished final answer."""
+    try:
+        return generate_analyst_answer(synthesis_question, synthesis_evidence).strip()
+    except Exception:
+        return None
+
+
 def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
     topic = extract_cross_state_topic(question)
     dynamic_profile = build_dynamic_topic_profile(question, topic)
@@ -2742,6 +3902,7 @@ def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
         topic,
         max_per_state=CROSS_STATE_CANDIDATE_EVIDENCE_PER_STATE,
         dynamic_profile=dynamic_profile,
+        vector_query=question,
     )
     candidate_grouped, local_rejected_states = filter_topic_candidates_locally(
         topic_label,
@@ -2801,9 +3962,9 @@ def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
         f"Search method: {topic_matching_method(terms, dynamic_profile)}.",
         f"LLM validation: {'applied to candidate state evidence' if llm_is_configured() else 'not applied because no LLM is configured'}.",
         (
-            f"I found {topic_label} evidence in {len(grouped)} states and summarized it in "
-            f"{len(batches)} batch(es), with up to {CROSS_STATE_SUMMARY_EVIDENCE_PER_STATE} "
-            "evidence chunks per state."
+            f"I found {topic_label} evidence in {len(grouped)} states, processed it in "
+            f"{len(batches)} bounded batch(es), and used up to "
+            f"{CROSS_STATE_SUMMARY_EVIDENCE_PER_STATE} evidence chunks per state."
         ),
         "",
     ]
@@ -2811,8 +3972,12 @@ def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
         lines.append("Validation note: " + " | ".join(validation_notes))
         lines.append("")
 
-    for batch_number, batch in enumerate(batches, start=1):
+    def summarize_batch(
+        numbered_batch: tuple[int, list[tuple[str, list[SearchResult]]]],
+    ) -> tuple[int, list[tuple[str, list[SearchResult]]], str]:
+        batch_number, batch = numbered_batch
         batch_states = [state for state, _ in batch]
+        batch_labels = [format_state_label(state) for state in batch_states]
         evidence = [
             {
                 "state": result.state,
@@ -2826,8 +3991,9 @@ def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
         ]
         batch_question = (
             f"Summarize {topic_label} activities for these states only: "
-            f"{', '.join(batch_states)}. Use one short heading per state, cite each state-specific "
-            "claim, and do not discuss states outside this batch."
+            f"{', '.join(batch_labels)}. Use the full-name-and-code labels exactly as supplied "
+            "(for example, `### Alaska (AK)`) for one short heading per state, cite each "
+            "state-specific claim, and do not discuss states outside this batch."
         )
         if llm_is_configured():
             try:
@@ -2837,13 +4003,45 @@ def build_cross_state_summary_answer(question: str, index: AprIndex) -> dict:
                 batch_answer += f"\n\nNote: local fallback used for this batch because the LLM call failed: {exc}"
         else:
             batch_answer = build_local_state_summary(batch, topic_label)
-        lines.append(f"Batch {batch_number}: {', '.join(batch_states)}")
-        lines.append(batch_answer)
-        lines.append("")
+        batch_answer = expand_state_markdown_headings(batch_answer, batch_states)
+        return batch_number, batch, batch_answer
 
-    if missing_states:
-        lines.append("States without supporting indexed evidence and why:")
-        lines.extend(build_no_evidence_reason_lines(index, missing_states, topic_label, rejected_states, dynamic_profile))
+    numbered_batches = list(enumerate(batches, start=1))
+    workers = cross_state_llm_worker_count(len(numbered_batches))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        summarized_batches = list(executor.map(summarize_batch, numbered_batches))
+
+    no_evidence_lines = (
+        build_no_evidence_reason_lines(
+            index,
+            missing_states,
+            topic_label,
+            rejected_states,
+            dynamic_profile,
+        )
+        if missing_states
+        else []
+    )
+    final_synthesis = synthesize_cross_state_batch_summaries(
+        question,
+        topic_label,
+        grouped,
+        summarized_batches,
+        no_evidence_lines,
+    )
+    if final_synthesis:
+        lines.append(final_synthesis)
+    else:
+        for batch_number, batch, batch_answer in summarized_batches:
+            batch_states = [state for state, _ in batch]
+            batch_labels = [format_state_label(state) for state in batch_states]
+            lines.append(f"Batch {batch_number}: {', '.join(batch_labels)}")
+            lines.append(batch_answer)
+            lines.append("")
+
+        if no_evidence_lines:
+            lines.append("States without supporting indexed evidence and why:")
+            lines.extend(no_evidence_lines)
 
     answer = "\n".join(lines).strip()
     citations = add_answer_citations(answer, citations, index)
@@ -2895,7 +4093,9 @@ def build_no_evidence_reason_lines(
 
     lines = []
     for reason, reason_states in reason_to_states.items():
-        state_label = ", ".join(sorted(reason_states))
+        state_label = ", ".join(
+            format_state_label(state) for state in sorted(reason_states)
+        )
         lines.append(f"- **{state_label}** - {reason}")
     return lines
 
@@ -2903,10 +4103,10 @@ def build_no_evidence_reason_lines(
 def build_local_state_summary(batch: list[tuple[str, list[SearchResult]]], topic_label: str) -> str:
     lines = []
     for state, state_results in batch:
-        lines.append(f"### {state}")
+        lines.append(f"### {format_state_label(state)}")
         for result in state_results:
             lines.append(
-                f"- {compact_text(clean_page_text(result.text), 420)} "
+                f"- {concise_source_excerpt(result.text, 200)} "
                 f"[{result.source_file}, page {result.page}]"
             )
         if not state_results:
@@ -2925,7 +4125,7 @@ def build_local_answer(results: list[SearchResult]) -> str:
         lines.append(f"For {state}, I found the following APR evidence:")
         for result in state_results[:4]:
             lines.append(
-                f"- {compact_text(clean_page_text(result.text), 280)} "
+                f"- {concise_source_excerpt(result.text, 180)} "
                 f"[{result.source_file}, page {result.page}]"
             )
     else:
@@ -2934,12 +4134,24 @@ def build_local_answer(results: list[SearchResult]) -> str:
             lines.append(f"\n{state}")
             for result in state_results[:3]:
                 lines.append(
-                    f"- {compact_text(clean_page_text(result.text), 240)} "
+                    f"- {concise_source_excerpt(result.text, 180)} "
                     f"[{result.source_file}, page {result.page}]"
                 )
 
     lines.append("\nReview the Evidence panel for the source snippets used to support this answer.")
     return "\n".join(lines)
+
+
+def concise_source_excerpt(text: str, limit: int = 180) -> str:
+    """Keep local fallback evidence readable; full raw text stays in Evidence."""
+    cleaned = clean_page_text(text)
+    candidates = [
+        sentence.strip()
+        for sentence in re.split(r"(?<=[.!?])\s+", cleaned)
+        if len(re.findall(r"[A-Za-z]", sentence)) >= 20
+    ]
+    excerpt = candidates[0] if candidates else cleaned
+    return compact_text(excerpt, limit)
 
 
 def add_answer_citations(answer: str, citations: list[dict], index: AprIndex) -> list[dict]:

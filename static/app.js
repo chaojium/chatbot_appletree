@@ -1,7 +1,23 @@
 const state = {
   states: [],
   selectedStates: new Set(),
+  highlightTerms: [],
+  pendingClarification: null,
 };
+
+const TOPIC_HIGHLIGHT_PROFILES = [
+  {
+    triggers: ["vapor intrusion", "vapour intrusion", "soil vapor", "soil gas", "indoor air"],
+    terms: ["vapor intrusion", "vapour intrusion", "soil vapor", "soil gas", "indoor air", "VI"],
+  },
+  { triggers: ["technical assistance", "technical assist"], terms: ["technical assistance", "technical assist", "TA", "TAs"] },
+  { triggers: ["health education", "heat"], terms: ["health education", "HEAT"] },
+  { triggers: ["soilshop", "soil shop"], terms: ["soilSHOP", "soil shop"] },
+  { triggers: ["health consultation", "public health assessment", "pha"], terms: ["health consultation", "letter health consultation", "public health assessment", "HC", "LHC", "PHA"] },
+  { triggers: ["cspece", "choose safe places", "early care and education"], terms: ["CSPECE", "Choose Safe Places", "early care and education"] },
+  { triggers: ["people reached", "people educated"], terms: ["people reached", "people educated"] },
+  { triggers: ["success story"], terms: ["success story", "success stories"] },
+];
 
 const statusText = document.querySelector("#statusText");
 const stateFilters = document.querySelector("#stateFilters");
@@ -48,6 +64,7 @@ function renderStates() {
     button.type = "button";
     button.className = "state-option";
     button.textContent = code;
+    button.classList.toggle("selected", state.selectedStates.has(code));
     button.addEventListener("click", () => {
       if (state.selectedStates.has(code)) {
         state.selectedStates.delete(code);
@@ -60,7 +77,7 @@ function renderStates() {
   });
 }
 
-function addMessage(role, text, citations = []) {
+function addMessage(role, text, citations = [], highlightTerms = []) {
   const article = document.createElement("article");
   article.className = `message ${role}`;
   const label = document.createElement("div");
@@ -68,20 +85,20 @@ function addMessage(role, text, citations = []) {
   label.textContent = role === "user" ? "You" : "Analyst";
   const body = document.createElement("div");
   body.className = "message-body";
-  renderMessageContent(body, text, citations);
+  renderMessageContent(body, text, citations, highlightTerms);
   article.append(label, body);
   messages.appendChild(article);
   scrollMessageIntoView(article);
   return article;
 }
 
-function updateMessage(article, text, citations = []) {
+function updateMessage(article, text, citations = [], highlightTerms = []) {
   const body = article.querySelector(".message-body");
   if (!body) {
     return;
   }
   body.innerHTML = "";
-  renderMessageContent(body, text, citations);
+  renderMessageContent(body, text, citations, highlightTerms);
   scrollMessageIntoView(article);
 }
 
@@ -106,10 +123,10 @@ function showPendingAssistantMessage() {
   return article;
 }
 
-function finishPendingAssistantMessage(article, text, citations = []) {
+function finishPendingAssistantMessage(article, text, citations = [], highlightTerms = []) {
   article.classList.remove("thinking-placeholder");
   article.removeAttribute("id");
-  updateMessage(article, text, citations);
+  updateMessage(article, text, citations, highlightTerms);
 }
 
 function setThinking(isThinking) {
@@ -128,7 +145,7 @@ function waitForPaint() {
   });
 }
 
-function renderMessageContent(container, text, citations = []) {
+function renderMessageContent(container, text, citations = [], highlightTerms = []) {
   text = stripMarkdownLinks(text);
   const lines = text.split(/\r?\n/);
   const citationMap = buildCitationMap(citations);
@@ -140,7 +157,7 @@ function renderMessageContent(container, text, citations = []) {
       return;
     }
     const block = document.createElement("p");
-    renderMessageText(block, paragraph.join("\n"), citationMap);
+    renderMessageText(block, paragraph.join("\n"), citationMap, highlightTerms);
     container.appendChild(block);
     paragraph = [];
   }
@@ -153,7 +170,7 @@ function renderMessageContent(container, text, citations = []) {
         tableLines.push(lines[index]);
         index += 1;
       }
-      container.appendChild(renderMarkdownTable(tableLines, citationMap));
+      container.appendChild(renderMarkdownTable(tableLines, citationMap, highlightTerms));
       continue;
     }
 
@@ -168,10 +185,10 @@ function renderMessageContent(container, text, citations = []) {
   }
 
   flushParagraph();
-  renderMessageEvidence(container, citations);
+  renderMessageEvidence(container, citations, highlightTerms);
 }
 
-function renderMessageEvidence(container, citations = []) {
+function renderMessageEvidence(container, citations = [], highlightTerms = []) {
   if (!citations || citations.length === 0) {
     return;
   }
@@ -198,7 +215,7 @@ function renderMessageEvidence(container, citations = []) {
 
     const snippet = document.createElement("div");
     snippet.className = "message-evidence-snippet";
-    snippet.textContent = citation.snippet || "";
+    appendHighlightedText(snippet, citation.snippet || "", highlightTerms);
 
     item.append(title, snippet);
     list.appendChild(item);
@@ -219,7 +236,7 @@ function isMarkdownTableStart(lines, index) {
   );
 }
 
-function renderMarkdownTable(lines, citationMap = new Map()) {
+function renderMarkdownTable(lines, citationMap = new Map(), highlightTerms = []) {
   const wrapper = document.createElement("div");
   wrapper.className = "table-wrap";
   const table = document.createElement("table");
@@ -230,7 +247,7 @@ function renderMarkdownTable(lines, citationMap = new Map()) {
   const headerRow = document.createElement("tr");
   headers.forEach((header) => {
     const th = document.createElement("th");
-    renderMessageText(th, cleanMarkdownCell(header), citationMap);
+    renderMessageText(th, cleanMarkdownCell(header), citationMap, highlightTerms);
     headerRow.appendChild(th);
   });
   thead.appendChild(headerRow);
@@ -242,7 +259,11 @@ function renderMarkdownTable(lines, citationMap = new Map()) {
     const row = document.createElement("tr");
     values.forEach((value) => {
       const td = document.createElement("td");
-      renderMessageText(td, cleanMarkdownCell(value), citationMap);
+      const cleanedValue = cleanMarkdownCell(value);
+      if (/⚠|review required|human review/i.test(cleanedValue)) {
+        td.classList.add("review-flag-cell");
+      }
+      renderMessageText(td, cleanedValue, citationMap, highlightTerms);
       row.appendChild(td);
     });
     tbody.appendChild(row);
@@ -265,10 +286,10 @@ function cleanMarkdownCell(text) {
   return text.replace(/\*\*/g, "");
 }
 
-function renderMessageText(container, text, citationMap = new Map()) {
+function renderMessageText(container, text, citationMap = new Map(), highlightTerms = []) {
   const sourcePattern = citationMap.sourcePattern;
   if (!sourcePattern) {
-    container.appendChild(document.createTextNode(text));
+    appendHighlightedText(container, text, highlightTerms);
     return;
   }
   const citationPattern = new RegExp(`\\[?(${sourcePattern}),\\s*pages?\\s+([0-9,\\sand-]+)\\]?`, "gi");
@@ -277,7 +298,7 @@ function renderMessageText(container, text, citationMap = new Map()) {
 
   while ((match = citationPattern.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+      appendHighlightedText(container, text.slice(lastIndex, match.index), highlightTerms);
     }
 
     const sourceFile = match[1].trim();
@@ -290,6 +311,43 @@ function renderMessageText(container, text, citationMap = new Map()) {
     lastIndex = citationPattern.lastIndex;
   }
 
+  if (lastIndex < text.length) {
+    appendHighlightedText(container, text.slice(lastIndex), highlightTerms);
+  }
+}
+
+function highlightTermsForQuestion(question) {
+  const lower = question.toLowerCase();
+  const terms = [];
+  TOPIC_HIGHLIGHT_PROFILES.forEach((profile) => {
+    if (profile.triggers.some((trigger) => lower.includes(trigger))) {
+      terms.push(...profile.terms);
+    }
+  });
+  return Array.from(new Set(terms.map((term) => term.trim()).filter(Boolean)));
+}
+
+function appendHighlightedText(container, text, highlightTerms = []) {
+  const terms = highlightTerms
+    .filter((term) => term && term.length >= 2)
+    .sort((left, right) => right.length - left.length);
+  if (!terms.length) {
+    container.appendChild(document.createTextNode(text));
+    return;
+  }
+  const pattern = new RegExp(`\\b(${terms.map(escapeRegExp).join("|")})\\b`, "gi");
+  let lastIndex = 0;
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const mark = document.createElement("mark");
+    mark.className = "topic-highlight";
+    mark.textContent = match[0];
+    container.appendChild(mark);
+    lastIndex = pattern.lastIndex;
+  }
   if (lastIndex < text.length) {
     container.appendChild(document.createTextNode(text.slice(lastIndex)));
   }
@@ -365,7 +423,7 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function renderCitations(citations) {
+function renderCitations(citations, highlightTerms = []) {
   citationList.innerHTML = "";
   if (!citations || citations.length === 0) {
     citationList.innerHTML = '<div class="empty-state">No supporting citations returned.</div>';
@@ -397,7 +455,7 @@ function renderCitations(citations) {
     )}</span><span>${citation.source_file}</span>`;
 
     const snippet = document.createElement("p");
-    snippet.textContent = citation.snippet;
+    appendHighlightedText(snippet, citation.snippet || "", highlightTerms);
 
     container.append(number, title, snippet);
     item.append(container);
@@ -406,7 +464,25 @@ function renderCitations(citations) {
 }
 
 async function ask(question) {
-  const selectedStates = Array.from(state.selectedStates);
+  let selectedStates = Array.from(state.selectedStates);
+  let requestQuestion = question;
+  const pendingClarification = state.pendingClarification;
+  if (pendingClarification && isAffirmativeClarificationReply(question)) {
+    requestQuestion = pendingClarification.originalQuestion;
+    const suggestedStates = pendingClarification.suggestedStates || [];
+    if (suggestedStates.length > 0) {
+      // Suggested clarification states apply only to the question being
+      // confirmed. Do not persist them as UI filters, because that would
+      // silently narrow unrelated follow-up questions.
+      selectedStates = suggestedStates;
+    }
+    state.pendingClarification = null;
+  } else if (pendingClarification) {
+    // A substantive follow-up replaces the pending confirmation. State names
+    // typed in the new question will be resolved normally by the backend.
+    state.pendingClarification = null;
+  }
+  state.highlightTerms = highlightTermsForQuestion(requestQuestion);
   const userMessage = addMessage("user", question);
   userMessage.classList.add("waiting-for-response");
   input.value = "";
@@ -423,16 +499,26 @@ async function ask(question) {
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, states: selectedStates }),
+      body: JSON.stringify({ question: requestQuestion, states: selectedStates }),
     });
     if (!response.ok) {
       throw new Error(await response.text());
     }
     const payload = await response.json();
-    renderCitations(payload.citations || []);
-    finishPendingAssistantMessage(thinkingMessage, payload.answer || "not found", payload.citations || []);
+    if (payload.answer_mode === "clarification_required" && payload.clarification) {
+      state.pendingClarification = {
+        originalQuestion:
+          payload.clarification.original_question || requestQuestion,
+        expectedCount: payload.clarification.expected_count || null,
+        suggestedStates: payload.clarification.suggested_states || [],
+      };
+    } else {
+      state.pendingClarification = null;
+    }
+    renderCitations(payload.citations || [], state.highlightTerms);
+    finishPendingAssistantMessage(thinkingMessage, payload.answer || "not found", payload.citations || [], state.highlightTerms);
     addReportExportAction(thinkingMessage, {
-      question,
+      question: requestQuestion,
       answer: payload.answer || "",
       citations: payload.citations || [],
       answerMode: payload.answer_mode || "",
@@ -450,8 +536,18 @@ async function ask(question) {
   }
 }
 
+function isAffirmativeClarificationReply(text = "") {
+  return /^(?:yes|yes please|correct|that(?:'s| is) correct|use those|use those four|those four|confirm|confirmed|ok|okay)[.!]?$/i.test(
+    text.trim()
+  );
+}
+
 function addReportExportAction(article, report) {
-  if (!report.answer || report.answer.trim() === "not found") {
+  if (
+    !report.answer ||
+    report.answer.trim() === "not found" ||
+    report.answerMode === "clarification_required"
+  ) {
     return;
   }
   const body = article.querySelector(".message-body");
@@ -554,6 +650,7 @@ document.querySelectorAll(".prompt").forEach((button) => {
 });
 
 clearButton.addEventListener("click", () => {
+  state.pendingClarification = null;
   messages.innerHTML = "";
   citationList.innerHTML = '<div class="empty-state">Citations will appear after a search.</div>';
   addMessage(

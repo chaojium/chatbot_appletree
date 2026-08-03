@@ -1,16 +1,16 @@
 {
   "index_version": 2,
   "ingest_version": "pdf_text_metadata_v2",
-  "created_at": "2026-07-14T18:36:37.043999+00:00",
+  "created_at": "2026-07-31T02:13:56.691474+00:00",
   "pdf_dir": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review",
   "upload_pdf_dir": "data\\uploaded_pdfs",
   "file_count": 38,
-  "document_count": 2172,
-  "pdf_text_document_count": 2172,
+  "document_count": 2275,
+  "pdf_text_document_count": 2275,
   "visual_document_count": 0,
   "visual_index_path": "data\\page_visuals.json",
   "evidence_type_counts": {
-    "pdf_text": 2172
+    "pdf_text": 2275
   },
   "states": [
     "AK",
@@ -50,16 +50,16 @@
     "AK APR 2025_edits.pdf",
     "AR APR 2025_edits.pdf",
     "AZ APR 2025_edits.pdf",
-    "CO APR 2025_edits.pdf",
+    "CO APR 2025 SaveAsPDF.pdf",
     "CT APR 2025_edits.pdf",
     "FL APR 2025_edits.pdf",
     "GA APR 2025_edits.pdf",
-    "ID APR 2025_edits.pdf",
-    "IL APR 2025_edits.pdf",
+    "ID APR 2025 SaveAsPDF.pdf",
+    "IL APR 2025 SaveAsPDF.pdf",
     "LA APR 2025_edits.pdf",
     "MA APR 2025_edits.pdf",
     "MI APR 2025_edits.pdf",
-    "MN APR 2025_edits.pdf",
+    "MN APR 2025 SaveAsPDF.pdf",
     "MO APR 2025_edits.pdf",
     "MT APR 2025_edits.pdf",
     "NC 2025 APR_edits.pdf",
@@ -67,16 +67,16 @@
     "NJ APR 2025_edits.pdf",
     "NM APR 2025_edits.pdf",
     "NY APR 2025_edits.pdf",
-    "OH APR 2025_edits.pdf",
-    "OR APR 2025_edits.pdf",
+    "OH APR 2025 SaveAsPDF.pdf",
+    "OR APR 2025 SaveAsPDF.pdf",
     "PA APR 2025_edits.pdf",
     "RI APR 2023.pdf",
     "RI APR 2024.pdf",
     "RI APR 2025_edits.pdf",
-    "TN APR 2025_edits.pdf",
+    "TN Save As PDF 6-2-26 Test.pdf",
     "TX APR 2025_edits.pdf",
     "UT APR 2025_edits.pdf",
-    "VA APR 2025_edits.pdf",
+    "VA APR 2025 SaveAsPDF.pdf",
     "WA APR 2023.pdf",
     "WA APR 2024.pdf",
     "WA APR 2025_edits.pdf",
@@ -90,16 +90,16 @@
     "AK APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\AK APR 2025_edits.pdf",
     "AR APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\AR APR 2025_edits.pdf",
     "AZ APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\AZ APR 2025_edits.pdf",
-    "CO APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\CO APR 2025_edits.pdf",
+    "CO APR 2025 SaveAsPDF.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\CO APR 2025 SaveAsPDF.pdf",
     "CT APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\CT APR 2025_edits.pdf",
     "FL APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\FL APR 2025_edits.pdf",
     "GA APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\GA APR 2025_edits.pdf",
-    "ID APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\ID APR 2025_edits.pdf",
-    "IL APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\IL APR 2025_edits.pdf",
+    "ID APR 2025 SaveAsPDF.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\ID APR 2025 SaveAsPDF.pdf",
+    "IL APR 2025 SaveAsPDF.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\IL APR 2025 SaveAsPDF.pdf",
     "LA APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\LA APR 2025_edits.pdf",
     "MA APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\MA APR 2025_edits.pdf",
     "MI APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\MI APR 2025_edits.pdf",
-    "MN APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\MN APR 2025_edits.pdf",
+    "MN APR 2025 SaveAsPDF.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\MN APR 2025 SaveAsPDF.pdf",
     "MO APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\MO APR 2025_edits.pdf",
     "MT APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\MT APR 2025_edits.pdf",
     "NC 2025 APR_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\NC 2025 APR_edits.pdf",
@@ -107,16 +107,16 @@
     "NJ APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\NJ APR 2025_edits.pdf",
     "NM APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\NM APR 2025_edits.pdf",
     "NY APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\NY APR 2025_edits.pdf",
-    "OH APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\OH APR 2025_edits.pdf",
-    "OR APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\OR APR 2025_edits.pdf",
+    "OH APR 2025 SaveAsPDF.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\OH APR 2025 SaveAsPDF.pdf",
+    "OR APR 2025 SaveAsPDF.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\OR APR 2025 SaveAsPDF.pdf",
     "PA APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\PA APR 2025_edits.pdf",
     "RI APR 2023.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\RI APR 2023.pdf",
     "RI APR 2024.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\RI APR 2024.pdf",
     "RI APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\RI APR 2025_edits.pdf",
-    "TN APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\TN APR 2025_edits.pdf",
+    "TN Save As PDF 6-2-26 Test.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\TN Save As PDF 6-2-26 Test.pdf",
     "TX APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\TX APR 2025_edits.pdf",
     "UT APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\UT APR 2025_edits.pdf",
-    "VA APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\VA APR 2025_edits.pdf",
+    "VA APR 2025 SaveAsPDF.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\VA APR 2025 SaveAsPDF.pdf",
     "WA APR 2023.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\WA APR 2023.pdf",
     "WA APR 2024.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\WA APR 2024.pdf",
     "WA APR 2025_edits.pdf": "C:\\Users\\ugc8\\OneDrive - CDC\\AI_SME\\AI (OCDAP)\\OneDrive_2026-07-07\\Edits for AI Review\\WA APR 2025_edits.pdf",
@@ -130,16 +130,16 @@
     "AK APR 2025_edits.pdf": "AK",
     "AR APR 2025_edits.pdf": "AR",
     "AZ APR 2025_edits.pdf": "AZ",
-    "CO APR 2025_edits.pdf": "CO",
+    "CO APR 2025 SaveAsPDF.pdf": "CO",
     "CT APR 2025_edits.pdf": "CT",
     "FL APR 2025_edits.pdf": "FL",
     "GA APR 2025_edits.pdf": "GA",
-    "ID APR 2025_edits.pdf": "ID",
-    "IL APR 2025_edits.pdf": "IL",
+    "ID APR 2025 SaveAsPDF.pdf": "ID",
+    "IL APR 2025 SaveAsPDF.pdf": "IL",
     "LA APR 2025_edits.pdf": "LA",
     "MA APR 2025_edits.pdf": "MA",
     "MI APR 2025_edits.pdf": "MI",
-    "MN APR 2025_edits.pdf": "MN",
+    "MN APR 2025 SaveAsPDF.pdf": "MN",
     "MO APR 2025_edits.pdf": "MO",
     "MT APR 2025_edits.pdf": "MT",
     "NC 2025 APR_edits.pdf": "NC",
@@ -147,16 +147,16 @@
     "NJ APR 2025_edits.pdf": "NJ",
     "NM APR 2025_edits.pdf": "NM",
     "NY APR 2025_edits.pdf": "NY",
-    "OH APR 2025_edits.pdf": "OH",
-    "OR APR 2025_edits.pdf": "OR",
+    "OH APR 2025 SaveAsPDF.pdf": "OH",
+    "OR APR 2025 SaveAsPDF.pdf": "OR",
     "PA APR 2025_edits.pdf": "PA",
     "RI APR 2023.pdf": "RI",
     "RI APR 2024.pdf": "RI",
     "RI APR 2025_edits.pdf": "RI",
-    "TN APR 2025_edits.pdf": "TN",
+    "TN Save As PDF 6-2-26 Test.pdf": "TN",
     "TX APR 2025_edits.pdf": "TX",
     "UT APR 2025_edits.pdf": "UT",
-    "VA APR 2025_edits.pdf": "VA",
+    "VA APR 2025 SaveAsPDF.pdf": "VA",
     "WA APR 2023.pdf": "WA",
     "WA APR 2024.pdf": "WA",
     "WA APR 2025_edits.pdf": "WA",
@@ -180,7 +180,7 @@
     "AZ APR 2025_edits.pdf": [
       "2025"
     ],
-    "CO APR 2025_edits.pdf": [
+    "CO APR 2025 SaveAsPDF.pdf": [
       "2025"
     ],
     "CT APR 2025_edits.pdf": [
@@ -192,10 +192,10 @@
     "GA APR 2025_edits.pdf": [
       "2025"
     ],
-    "ID APR 2025_edits.pdf": [
+    "ID APR 2025 SaveAsPDF.pdf": [
       "2025"
     ],
-    "IL APR 2025_edits.pdf": [
+    "IL APR 2025 SaveAsPDF.pdf": [
       "2025"
     ],
     "LA APR 2025_edits.pdf": [
@@ -207,7 +207,7 @@
     "MI APR 2025_edits.pdf": [
       "2025"
     ],
-    "MN APR 2025_edits.pdf": [
+    "MN APR 2025 SaveAsPDF.pdf": [
       "2025"
     ],
     "MO APR 2025_edits.pdf": [
@@ -231,10 +231,10 @@
     "NY APR 2025_edits.pdf": [
       "2025"
     ],
-    "OH APR 2025_edits.pdf": [
+    "OH APR 2025 SaveAsPDF.pdf": [
       "2025"
     ],
-    "OR APR 2025_edits.pdf": [
+    "OR APR 2025 SaveAsPDF.pdf": [
       "2025"
     ],
     "PA APR 2025_edits.pdf": [
@@ -249,16 +249,14 @@
     "RI APR 2025_edits.pdf": [
       "2025"
     ],
-    "TN APR 2025_edits.pdf": [
-      "2025"
-    ],
+    "TN Save As PDF 6-2-26 Test.pdf": [],
     "TX APR 2025_edits.pdf": [
       "2025"
     ],
     "UT APR 2025_edits.pdf": [
       "2025"
     ],
-    "VA APR 2025_edits.pdf": [
+    "VA APR 2025 SaveAsPDF.pdf": [
       "2025"
     ],
     "WA APR 2023.pdf": [
@@ -297,16 +295,16 @@
       "AK APR 2025_edits.pdf",
       "AR APR 2025_edits.pdf",
       "AZ APR 2025_edits.pdf",
-      "CO APR 2025_edits.pdf",
+      "CO APR 2025 SaveAsPDF.pdf",
       "CT APR 2025_edits.pdf",
       "FL APR 2025_edits.pdf",
       "GA APR 2025_edits.pdf",
-      "ID APR 2025_edits.pdf",
-      "IL APR 2025_edits.pdf",
+      "ID APR 2025 SaveAsPDF.pdf",
+      "IL APR 2025 SaveAsPDF.pdf",
       "LA APR 2025_edits.pdf",
       "MA APR 2025_edits.pdf",
       "MI APR 2025_edits.pdf",
-      "MN APR 2025_edits.pdf",
+      "MN APR 2025 SaveAsPDF.pdf",
       "MO APR 2025_edits.pdf",
       "MT APR 2025_edits.pdf",
       "NC 2025 APR_edits.pdf",
@@ -314,14 +312,13 @@
       "NJ APR 2025_edits.pdf",
       "NM APR 2025_edits.pdf",
       "NY APR 2025_edits.pdf",
-      "OH APR 2025_edits.pdf",
-      "OR APR 2025_edits.pdf",
+      "OH APR 2025 SaveAsPDF.pdf",
+      "OR APR 2025 SaveAsPDF.pdf",
       "PA APR 2025_edits.pdf",
       "RI APR 2025_edits.pdf",
-      "TN APR 2025_edits.pdf",
       "TX APR 2025_edits.pdf",
       "UT APR 2025_edits.pdf",
-      "VA APR 2025_edits.pdf",
+      "VA APR 2025 SaveAsPDF.pdf",
       "WA APR 2025_edits.pdf",
       "WI APR 2025_edits.pdf"
     ]
@@ -364,7 +361,6 @@
       "OR",
       "PA",
       "RI",
-      "TN",
       "TX",
       "UT",
       "VA",
@@ -385,7 +381,7 @@
       "AZ APR 2025_edits.pdf"
     ],
     "CO": [
-      "CO APR 2025_edits.pdf"
+      "CO APR 2025 SaveAsPDF.pdf"
     ],
     "CT": [
       "CT APR 2025_edits.pdf"
@@ -397,10 +393,10 @@
       "GA APR 2025_edits.pdf"
     ],
     "ID": [
-      "ID APR 2025_edits.pdf"
+      "ID APR 2025 SaveAsPDF.pdf"
     ],
     "IL": [
-      "IL APR 2025_edits.pdf"
+      "IL APR 2025 SaveAsPDF.pdf"
     ],
     "LA": [
       "LA APR 2025_edits.pdf"
@@ -412,7 +408,7 @@
       "MI APR 2025_edits.pdf"
     ],
     "MN": [
-      "MN APR 2025_edits.pdf"
+      "MN APR 2025 SaveAsPDF.pdf"
     ],
     "MO": [
       "MO APR 2025_edits.pdf"
@@ -436,10 +432,10 @@
       "NY APR 2025_edits.pdf"
     ],
     "OH": [
-      "OH APR 2025_edits.pdf"
+      "OH APR 2025 SaveAsPDF.pdf"
     ],
     "OR": [
-      "OR APR 2025_edits.pdf"
+      "OR APR 2025 SaveAsPDF.pdf"
     ],
     "PA": [
       "PA APR 2025_edits.pdf"
@@ -450,7 +446,7 @@
       "RI APR 2025_edits.pdf"
     ],
     "TN": [
-      "TN APR 2025_edits.pdf"
+      "TN Save As PDF 6-2-26 Test.pdf"
     ],
     "TX": [
       "TX APR 2025_edits.pdf"
@@ -459,7 +455,7 @@
       "UT APR 2025_edits.pdf"
     ],
     "VA": [
-      "VA APR 2025_edits.pdf"
+      "VA APR 2025 SaveAsPDF.pdf"
     ],
     "WA": [
       "WA APR 2023.pdf",
@@ -549,9 +545,6 @@
       "2024",
       "2025"
     ],
-    "TN": [
-      "2025"
-    ],
     "TX": [
       "2025"
     ],
@@ -610,16 +603,16 @@
     "AK APR 2025_edits.pdf": 384773,
     "AR APR 2025_edits.pdf": 2245423,
     "AZ APR 2025_edits.pdf": 1325408,
-    "CO APR 2025_edits.pdf": 3377368,
+    "CO APR 2025 SaveAsPDF.pdf": 684161,
     "CT APR 2025_edits.pdf": 1020980,
     "FL APR 2025_edits.pdf": 1791353,
     "GA APR 2025_edits.pdf": 2373432,
-    "ID APR 2025_edits.pdf": 5693635,
-    "IL APR 2025_edits.pdf": 10936688,
+    "ID APR 2025 SaveAsPDF.pdf": 787194,
+    "IL APR 2025 SaveAsPDF.pdf": 1868385,
     "LA APR 2025_edits.pdf": 1210789,
     "MA APR 2025_edits.pdf": 740562,
     "MI APR 2025_edits.pdf": 519686,
-    "MN APR 2025_edits.pdf": 3792154,
+    "MN APR 2025 SaveAsPDF.pdf": 22233812,
     "MO APR 2025_edits.pdf": 864848,
     "MT APR 2025_edits.pdf": 806112,
     "NC 2025 APR_edits.pdf": 1164675,
@@ -627,16 +620,16 @@
     "NJ APR 2025_edits.pdf": 517511,
     "NM APR 2025_edits.pdf": 480461,
     "NY APR 2025_edits.pdf": 2979042,
-    "OH APR 2025_edits.pdf": 7403648,
-    "OR APR 2025_edits.pdf": 4366074,
+    "OH APR 2025 SaveAsPDF.pdf": 843922,
+    "OR APR 2025 SaveAsPDF.pdf": 559166,
     "PA APR 2025_edits.pdf": 830842,
     "RI APR 2023.pdf": 4162958,
     "RI APR 2024.pdf": 1392547,
     "RI APR 2025_edits.pdf": 1259630,
-    "TN APR 2025_edits.pdf": 11351007,
+    "TN Save As PDF 6-2-26 Test.pdf": 1370064,
     "TX APR 2025_edits.pdf": 892818,
     "UT APR 2025_edits.pdf": 522206,
-    "VA APR 2025_edits.pdf": 518408,
+    "VA APR 2025 SaveAsPDF.pdf": 512479,
     "WA APR 2023.pdf": 201350,
     "WA APR 2024.pdf": 4177488,
     "WA APR 2025_edits.pdf": 1612192,
@@ -648,16 +641,16 @@
     "AK": 1162333,
     "AR": 2245423,
     "AZ": 1325408,
-    "CO": 3377368,
+    "CO": 684161,
     "CT": 1020980,
     "FL": 1791353,
     "GA": 2373432,
-    "ID": 5693635,
-    "IL": 10936688,
+    "ID": 787194,
+    "IL": 1868385,
     "LA": 1210789,
     "MA": 740562,
     "MI": 519686,
-    "MN": 3792154,
+    "MN": 22233812,
     "MO": 864848,
     "MT": 806112,
     "NC": 1164675,
@@ -665,14 +658,14 @@
     "NJ": 517511,
     "NM": 480461,
     "NY": 2979042,
-    "OH": 7403648,
-    "OR": 4366074,
+    "OH": 843922,
+    "OR": 559166,
     "PA": 830842,
     "RI": 6815135,
-    "TN": 11351007,
+    "TN": 1370064,
     "TX": 892818,
     "UT": 522206,
-    "VA": 518408,
+    "VA": 512479,
     "WA": 5991030,
     "WI": 7912145
   },
@@ -682,16 +675,16 @@
     "AK APR 2025_edits.pdf": 35,
     "AR APR 2025_edits.pdf": 52,
     "AZ APR 2025_edits.pdf": 45,
-    "CO APR 2025_edits.pdf": 30,
+    "CO APR 2025 SaveAsPDF.pdf": 30,
     "CT APR 2025_edits.pdf": 35,
     "FL APR 2025_edits.pdf": 64,
     "GA APR 2025_edits.pdf": 58,
-    "ID APR 2025_edits.pdf": 39,
-    "IL APR 2025_edits.pdf": 26,
+    "ID APR 2025 SaveAsPDF.pdf": 46,
+    "IL APR 2025 SaveAsPDF.pdf": 26,
     "LA APR 2025_edits.pdf": 37,
     "MA APR 2025_edits.pdf": 50,
     "MI APR 2025_edits.pdf": 39,
-    "MN APR 2025_edits.pdf": 38,
+    "MN APR 2025 SaveAsPDF.pdf": 76,
     "MO APR 2025_edits.pdf": 35,
     "MT APR 2025_edits.pdf": 50,
     "NC 2025 APR_edits.pdf": 43,
@@ -699,16 +692,16 @@
     "NJ APR 2025_edits.pdf": 30,
     "NM APR 2025_edits.pdf": 27,
     "NY APR 2025_edits.pdf": 36,
-    "OH APR 2025_edits.pdf": 61,
-    "OR APR 2025_edits.pdf": 38,
+    "OH APR 2025 SaveAsPDF.pdf": 46,
+    "OR APR 2025 SaveAsPDF.pdf": 27,
     "PA APR 2025_edits.pdf": 68,
     "RI APR 2023.pdf": 43,
     "RI APR 2024.pdf": 32,
     "RI APR 2025_edits.pdf": 61,
-    "TN APR 2025_edits.pdf": 102,
+    "TN Save As PDF 6-2-26 Test.pdf": 48,
     "TX APR 2025_edits.pdf": 42,
     "UT APR 2025_edits.pdf": 37,
-    "VA APR 2025_edits.pdf": 39,
+    "VA APR 2025 SaveAsPDF.pdf": 39,
     "WA APR 2023.pdf": 15,
     "WA APR 2024.pdf": 13,
     "WA APR 2025_edits.pdf": 45,
@@ -724,12 +717,12 @@
     "CT": 35,
     "FL": 64,
     "GA": 58,
-    "ID": 39,
+    "ID": 46,
     "IL": 26,
     "LA": 37,
     "MA": 50,
     "MI": 39,
-    "MN": 38,
+    "MN": 76,
     "MO": 35,
     "MT": 50,
     "NC": 43,
@@ -737,11 +730,11 @@
     "NJ": 30,
     "NM": 27,
     "NY": 36,
-    "OH": 61,
-    "OR": 38,
+    "OH": 46,
+    "OR": 27,
     "PA": 68,
     "RI": 136,
-    "TN": 102,
+    "TN": 48,
     "TX": 42,
     "UT": 37,
     "VA": 39,
@@ -754,16 +747,16 @@
     "AK APR 2025_edits.pdf": 57,
     "AR APR 2025_edits.pdf": 82,
     "AZ APR 2025_edits.pdf": 64,
-    "CO APR 2025_edits.pdf": 30,
+    "CO APR 2025 SaveAsPDF.pdf": 39,
     "CT APR 2025_edits.pdf": 56,
     "FL APR 2025_edits.pdf": 95,
     "GA APR 2025_edits.pdf": 85,
-    "ID APR 2025_edits.pdf": 39,
-    "IL APR 2025_edits.pdf": 26,
+    "ID APR 2025 SaveAsPDF.pdf": 65,
+    "IL APR 2025 SaveAsPDF.pdf": 36,
     "LA APR 2025_edits.pdf": 50,
     "MA APR 2025_edits.pdf": 74,
     "MI APR 2025_edits.pdf": 58,
-    "MN APR 2025_edits.pdf": 38,
+    "MN APR 2025 SaveAsPDF.pdf": 114,
     "MO APR 2025_edits.pdf": 49,
     "MT APR 2025_edits.pdf": 72,
     "NC 2025 APR_edits.pdf": 70,
@@ -771,16 +764,16 @@
     "NJ APR 2025_edits.pdf": 36,
     "NM APR 2025_edits.pdf": 40,
     "NY APR 2025_edits.pdf": 57,
-    "OH APR 2025_edits.pdf": 61,
-    "OR APR 2025_edits.pdf": 38,
+    "OH APR 2025 SaveAsPDF.pdf": 62,
+    "OR APR 2025 SaveAsPDF.pdf": 44,
     "PA APR 2025_edits.pdf": 103,
     "RI APR 2023.pdf": 43,
     "RI APR 2024.pdf": 41,
     "RI APR 2025_edits.pdf": 84,
-    "TN APR 2025_edits.pdf": 102,
+    "TN Save As PDF 6-2-26 Test.pdf": 77,
     "TX APR 2025_edits.pdf": 67,
     "UT APR 2025_edits.pdf": 53,
-    "VA APR 2025_edits.pdf": 39,
+    "VA APR 2025 SaveAsPDF.pdf": 39,
     "WA APR 2023.pdf": 22,
     "WA APR 2024.pdf": 19,
     "WA APR 2025_edits.pdf": 63,
@@ -792,16 +785,16 @@
     "AK": 166,
     "AR": 82,
     "AZ": 64,
-    "CO": 30,
+    "CO": 39,
     "CT": 56,
     "FL": 95,
     "GA": 85,
-    "ID": 39,
-    "IL": 26,
+    "ID": 65,
+    "IL": 36,
     "LA": 50,
     "MA": 74,
     "MI": 58,
-    "MN": 38,
+    "MN": 114,
     "MO": 49,
     "MT": 72,
     "NC": 70,
@@ -809,11 +802,11 @@
     "NJ": 36,
     "NM": 40,
     "NY": 57,
-    "OH": 61,
-    "OR": 38,
+    "OH": 62,
+    "OR": 44,
     "PA": 103,
     "RI": 168,
-    "TN": 102,
+    "TN": 77,
     "TX": 67,
     "UT": 53,
     "VA": 39,
@@ -824,16 +817,16 @@
     "AK": 0,
     "AR": 0,
     "AZ": 0,
-    "CO": 27,
+    "CO": 0,
     "CT": 0,
     "FL": 0,
     "GA": 0,
-    "ID": 35,
-    "IL": 22,
+    "ID": 0,
+    "IL": 0,
     "LA": 0,
     "MA": 0,
     "MI": 0,
-    "MN": 38,
+    "MN": 0,
     "MO": 0,
     "MT": 0,
     "NC": 0,
@@ -841,11 +834,11 @@
     "NJ": 0,
     "NM": 0,
     "NY": 0,
-    "OH": 53,
-    "OR": 37,
+    "OH": 0,
+    "OR": 0,
     "PA": 0,
     "RI": 41,
-    "TN": 100,
+    "TN": 0,
     "TX": 0,
     "UT": 0,
     "VA": 38,
