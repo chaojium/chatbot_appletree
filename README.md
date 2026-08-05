@@ -44,6 +44,24 @@ Then open:
 http://127.0.0.1:8765
 ```
 
+## Azure App Service Deployment
+
+This app can run on Azure App Service using the built-in Linux Python runtime.
+Use Python 3.12 unless the upload handler is updated to remove the standard
+library `cgi` module dependency.
+
+Recommended App Service settings:
+
+```text
+Startup Command: startup.txt
+```
+
+Add the values from `.env.example` as App Service application settings instead
+of deploying a `.env` file. For persistent uploads, indexes, caches, and the
+SQLite activity store, set `APR_DATA_DIR` and `APR_UPLOAD_PDF_DIR` to a durable
+mounted storage location rather than relying on files bundled with the app
+deployment.
+
 ## Uploading PDFs Into Knowledge
 
 Use the **Choose PDFs** and **Upload** controls in the top bar to add one or more PDFs to the local knowledge base. Uploaded PDFs are saved under:

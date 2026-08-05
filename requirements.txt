@@ -1,0 +1,4 @@
+numpy
+pypdf
+python-docx
+faiss-cpu

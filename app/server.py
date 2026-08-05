@@ -3,6 +3,7 @@ from __future__ import annotations
 import cgi
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import json
+import os
 from pathlib import Path
 import re
 from urllib.parse import parse_qs, unquote, urlparse
@@ -20,8 +21,9 @@ from app.report_export import REPORT_CONTENT_TYPE, build_report_docx, report_fil
 
 
 STATIC_DIR = ROOT / "static"
-HOST = "127.0.0.1"
-PORT = 8765
+DEFAULT_HOST = "0.0.0.0" if os.environ.get("WEBSITE_SITE_NAME") else "127.0.0.1"
+HOST = os.environ.get("HOST", DEFAULT_HOST)
+PORT = int(os.environ.get("PORT") or os.environ.get("SERVER_PORT") or "8765")
 
 
 class ApiHandler(SimpleHTTPRequestHandler):
